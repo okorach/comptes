@@ -1,5 +1,5 @@
 """Local web server (standard library only).  Run:  python -m comptes.server [port]"""
-import base64, csv, io, json, os, re, sys, mimetypes, time
+import base64, contextlib, csv, io, json, os, re, sys, mimetypes, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 from .db import connect, DEFAULT_DB
@@ -226,6 +226,8 @@ def main():
         sys.exit(f"Database not found: {db}\nRun first: python -m comptes.import_xlsx <path to Comptes.xlsm>")
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.db_path = db
+    with contextlib.closing(connect(db)) as con:
+        interest.recalc_outdated(con)  # yields not computed today: the account pages show them as stored
     rates.update_in_background(db)  # missing exchange rates, if the internet is reachable
     print(f"Comptes running on http://localhost:{port}  (Ctrl+C to stop)")
     try:

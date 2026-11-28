@@ -14,7 +14,7 @@ for r in con.execute("SELECT * FROM interests WHERE calc_date>='2026-10-16' ORDE
     now = dt.datetime.fromisoformat(r["calc_date"])
     rates, _ = interest.key_interests(con, acc, now)
     line = []
-    for k in ("y1", "y3", "y5", "y8", "y_all"):
+    for k in ("y1", "y3", "y5", "y8", "y_all"):   # the periods of the workbook
         exp = r[k]; got = None if rates[k] is None else rates[k] * (1 - tax)
         if exp is None or got is None:
             ok = (exp is None and got is None)

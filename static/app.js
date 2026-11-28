@@ -231,8 +231,8 @@ function txRow(t, foreign, aid, hasFx = false, amounts = true, duplicates = new 
   return `<tr id="tx-${Number(t.id)}"${t.id === FOCUS ? ' class="hl"' : ''}><td class="nw">${esc(t.date)}</td>${amount}<td class="n">${num(t.balance_main)}</td>${native}${origin}<td>${esc(t.description)}</td>${categoryCell}
   <td class="s actions">${iconButton('pen', 'Modifier', edit)}${iconButton('trash', 'Supprimer', del)}</td></tr>`;
 }
-const NATIVE_KEY = {y1: 'n1', y3: 'n3', y5: 'n5', y8: 'n8', y_all: 'n_all'};
-const INTEREST_PERIODS = [['1 an', 'y1'], ['3 ans', 'y3'], ['5 ans', 'y5'], ['8 ans', 'y8'], ['Depuis le début', 'y_all']];
+const NATIVE_KEY = {y1: 'n1', y2: 'n2', y3: 'n3', y4: 'n4', y5: 'n5', y8: 'n8', y_all: 'n_all'};
+const INTEREST_PERIODS = [['1 an', 'y1'], ['2 ans', 'y2'], ['3 ans', 'y3'], ['4 ans', 'y4'], ['5 ans', 'y5'], ['8 ans', 'y8'], ['Depuis le début', 'y_all']];
 /* Yield in the master currency, with below it (in small) the yield in the currency of the account, without the exchange rate effect */
 const nativeRateHtml = (native, currency) => {
   if (native == null || !currency || currency === MASTER) return '';
