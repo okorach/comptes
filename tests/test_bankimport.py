@@ -41,6 +41,17 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(bi.decode("é".encode("latin-1")), "é")
 
 
+class YuhTest(unittest.TestCase):
+    def test_the_quotes_yuh_puts_around_the_descriptions_are_removed(self):
+        text = ('DATE;ACTIVITY TYPE;ACTIVITY NAME;DEBIT;DEBIT CURRENCY;CREDIT;CREDIT CURRENCY;CARD NUMBER;LOCALITY;RECIPIENT;SENDER;FEES/COMMISSION\n'
+                '19/10/2026;PAYMENT_TRANSACTION_IN;"""Transfert de ACME""";;;1344.00;CHF;;;;"""ACME""";0\n'
+                '27/10/2026;CARD_TRANSACTION_OUT;"""Gym""";-588.00;CHF;;;;;"""Gym""";;1.5\n'
+                '28/10/2026;CARD_TRANSACTION_OUT;Le "Pub";-5.00;CHF;;;;;;;0\n')
+        parsed = bi.parse("Yuh", {"currency": "CHF"}, "ACTIVITIES_REPORT.CSV", text.encode(), [])
+        self.assertEqual([p["description"] for p in parsed],
+                         ["Transfert de ACME", "Gym (including fee of 1.5 CHF)", 'Le "Pub"'])   # quotes inside a text stay
+
+
 class DuplicateTest(unittest.TestCase):
     def setUp(self):
         self.con, self.path = make_db()
