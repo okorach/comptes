@@ -54,6 +54,14 @@ def delete_duplicate_sepa(desc):
     return desc
 
 
+def unquote(s):
+    """Text without the double quotes around it: Yuh puts quotes in the text itself, on top of the ones of the CSV format"""
+    s = s.strip()
+    if len(s) >= 2 and s.startswith('"') and s.endswith('"'):
+        return s[1:-1].strip()
+    return s
+
+
 def simplify(desc, subs):
     s = delete_duplicate_sepa(str(desc).strip())
     for pat, rep in subs:
@@ -214,7 +222,7 @@ def parse(bank, account, filename, data, subs):
                 d = to_date(_g(r, 0)); amt = to_amount(debit or credit)
             except ValueError:
                 continue
-            desc = str(_g(r, 2)).strip()
+            desc = unquote(str(_g(r, 2)))
             fee = str(_g(r, 11)).strip()
             if fee and abs(to_amount(fee)) != 0:
                 desc += f" (including fee of {abs(to_amount(fee))} {cur})"
