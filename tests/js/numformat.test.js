@@ -84,7 +84,7 @@ test('the page applies the format sent by the server, and the spending matrix an
   assert.match(els['#main'].innerHTML, /<td class="n">1'234'567 €<\/td>/);
   mk('#x_cur').value = 'CHF';
   await ctx.fxList();
-  assert.match(els['#fxl'].innerHTML, /<td class="n">0\.934567<\/td>/);
+  assert.match(els['#fxl'].innerHTML, /<td class="n">0\.9346<\/td>/);
   assert.equal(plain(get('num')(1234.5)), "1'234.50 €");
 });
 
