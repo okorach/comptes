@@ -1416,3 +1416,125 @@ test('editing a transaction of an account in the application currency keeps its 
   assert.equal(put.body.fx_currency, 'USD');
   assert.equal(put.body.fx_amount, -11);
 });
+
+/* An account page with one transaction without a category and one with, to type the category in the table */
+async function pickerPage(calls = [], fail = false) {
+  const txs = [{id: 1, date: '2024-01-02', description: 'Coop', subcategory: null}, {id: 2, date: '2024-01-01', description: 'Gym', subcategory: 'Sport'}];
+  const page = load(async (url, init) => {
+    const post = init?.method === 'POST';
+    if (post) calls.push(`${init.method} ${url} ${init.body}`);
+    if (post && fail) return {json: async () => ({error: 'Catégorie inconnue'})};
+    const meta = {categories: [{subcategory: 'Santé'}, {subcategory: 'Alimentation'}], currencies: ['EUR'], master_currency: 'EUR'};
+    return {json: async () => (url.endsWith('transactions') ? txs : url.endsWith('/meta') ? meta
+      : {account: {id: 'X', type: 'Courant', bank: 'B', currency: 'EUR', status: 'Open', mode: 'flow'}, interests: null, deposits: []})};
+  });
+  await page.ctx.account('X');
+  const input = {value: '', dataset: {tid: '1'}, invalid: false, classList: {toggle(name, on) { input.invalid = on; }}};
+  const key = name => ({key: name, shiftKey: false, prevented: false, preventDefault() { this.prevented = true; }});
+  return {...page, txs, input, key};
+}
+
+test('only a transaction without a category has a field to type it in the table', async () => {
+  const {els} = await pickerPage();
+  const html = els['#main'].innerHTML;
+  assert.equal((html.match(/class="cat-inline"/g) || []).length, 1);
+  assert.match(html, /<td><input class="cat-inline" data-tid="1"/);
+  assert.match(html, /<td>Sport<\/td>/);
+});
+
+test('the list of the categories narrows as it is typed, whatever the case and the accents', async () => {
+  const {ctx, els, input} = await pickerPage();
+  ctx.pickerOpen(input);
+  assert.deepEqual([...els['#cat-pop'].innerHTML.matchAll(/class="cat-opt[^>]*>([^<]*)</g)].map(x => x[1]), ['Alimentation', 'Santé', 'Sport']);
+  input.value = 'sante';
+  ctx.pickerOpen(input);
+  assert.match(els['#cat-pop'].innerHTML, /class="cat-opt on"[^>]*>Santé<\/button>$/);
+  input.value = 'zzz';
+  ctx.pickerOpen(input);
+  assert.match(els['#cat-pop'].innerHTML, /Aucune catégorie/);
+});
+
+test('a typed text means a category when it writes it or matches only one', () => {
+  const resolve = load().get('resolveCategory'), names = ['Alimentation', 'Sport', 'Sports d’hiver'];
+  assert.equal(resolve('alim', names), 'Alimentation');
+  assert.equal(resolve(' SPORT ', names), 'Sport');
+  assert.equal(resolve('spo', names), null);
+  assert.equal(resolve('zzz', names), null);
+  assert.equal(resolve('  ', names), null);
+});
+
+test('Enter saves the highlighted category and redraws the line', async () => {
+  const calls = [];
+  const {ctx, els, txs, input, key} = await pickerPage(calls);
+  input.value = 'sp';
+  ctx.pickerOpen(input);
+  const enter = key('Enter');
+  ctx.pickerKey(enter, input);
+  await tick();
+  assert.ok(enter.prevented);
+  assert.deepEqual(calls, ['POST /api/transaction/1/category {"subcategory":"Sport"}']);
+  assert.equal(txs[0].subcategory, 'Sport');
+  assert.match(els['#tx-1'].outerHTML, /<td>Sport<\/td>/);
+  assert.equal(els['#cat-pop'].hidden, true);
+  ctx.pickerLeave(input);                       // the field losing the focus does not save twice
+  await tick();
+  assert.equal(calls.length, 1);
+});
+
+test('after Enter, the next transaction without a category is typed, and after the last one the first one left', async () => {
+  const {ctx, key} = await pickerPage();
+  const focused = [];
+  const field = name => ({name, value: 'Sport', dataset: {tid: '1'}, classList: {toggle() {}}, focus() { focused.push(name); }});
+  const fields = [field('first'), field('second'), field('third')];
+  ctx.document.querySelectorAll = () => fields;
+  for (const current of [fields[1], fields[2]]) {
+    ctx.pickerOpen(current);
+    ctx.pickerKey(key('Enter'), current);
+    await tick();
+  }
+  assert.deepEqual(focused, ['third', 'first']);
+});
+
+test('the arrows move in the list, Escape empties the field', async () => {
+  const calls = [];
+  const {ctx, input, key} = await pickerPage(calls);
+  ctx.pickerOpen(input);
+  ctx.pickerKey(key('Enter'), input);           // nothing highlighted, nothing typed
+  ctx.pickerKey(key('ArrowUp'), input);         // from nothing: the last one
+  ctx.pickerKey(key('ArrowDown'), input);       // back to the first one
+  ctx.pickerKey(key('ArrowDown'), input);
+  ctx.pickerKey(key('Tab'), input);             // an empty field: Tab moves on as usual
+  assert.equal(calls.length, 0);
+  ctx.pickerKey(key('Enter'), input);
+  await tick();
+  assert.match(calls[0], /"Santé"/);
+  const other = {value: 'abc', classList: {toggle() {}}};
+  ctx.pickerKey(key('Escape'), other);
+  assert.equal(other.value, '');
+});
+
+test('leaving the field saves a text that means one category, and flags another one', async () => {
+  const calls = [];
+  const {ctx, input} = await pickerPage(calls);
+  input.value = 's';
+  ctx.pickerLeave(input);
+  await tick();
+  assert.equal(calls.length, 0);
+  assert.equal(input.invalid, true);
+  input.value = 'alim';
+  ctx.pickerLeave(input);
+  await tick();
+  assert.deepEqual(calls, ['POST /api/transaction/1/category {"subcategory":"Alimentation"}']);
+});
+
+test('a category the server refuses is told, and the transaction keeps none', async () => {
+  const {ctx, els, get, txs, input} = await pickerPage([], true);
+  input.value = 'Sport';
+  ctx.pickerLeave(input);
+  await tick();
+  assert.match(shown(els), /Catégorie inconnue/);
+  get('modalDone')(true);
+  assert.equal(txs[0].subcategory, null);
+  assert.equal(input.dataset.saving, undefined);
+});
+
