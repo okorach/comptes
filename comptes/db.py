@@ -30,17 +30,18 @@ CREATE TABLE IF NOT EXISTS deposits(
 );
 CREATE INDEX IF NOT EXISTS ix_dep_acc ON deposits(account, date);
 CREATE TABLE IF NOT EXISTS interests(
-  account TEXT PRIMARY KEY, calc_date TEXT, y1 REAL, y3 REAL, y5 REAL, y8 REAL, y_all REAL,
-  n1 REAL, n3 REAL, n5 REAL, n8 REAL, n_all REAL  -- same yields in the currency of the account (without the exchange rate effect)
+  account TEXT PRIMARY KEY, calc_date TEXT, y1 REAL, y2 REAL, y3 REAL, y4 REAL, y5 REAL, y8 REAL, y_all REAL,
+  n1 REAL, n2 REAL, n3 REAL, n4 REAL, n5 REAL, n8 REAL, n_all REAL  -- same yields in the currency of the account (without the exchange rate effect)
 );
 """
 
 
-NATIVE_INTEREST_COLUMNS = ("n1", "n3", "n5", "n8", "n_all")
+NATIVE_INTEREST_COLUMNS = ("n1", "n2", "n3", "n4", "n5", "n8", "n_all")
+LATER_PERIODS = ("y2", "y4")   # periods added later: the yields stored before do not have them
 # Columns introduced after the first version of the database: table -> {column: definition}
 ADDED_COLUMNS = {
     "accounts": {"default_category": "TEXT"},   # when set, every transaction of the account is in this category
-    "interests": dict.fromkeys(NATIVE_INTEREST_COLUMNS, "REAL"),
+    "interests": dict.fromkeys(LATER_PERIODS + NATIVE_INTEREST_COLUMNS, "REAL"),
     "transactions": {"fx_currency": "TEXT", "fx_amount": "REAL", "fx_auto": "INTEGER DEFAULT 0",
                      "not_duplicate": "INTEGER DEFAULT 0"},
 }
@@ -60,11 +61,15 @@ def _migrate(con: sqlite3.Connection) -> None:
         for old, new in renamed.items():
             if old in cols and new not in cols:
                 con.execute(f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}")
+    outdated = not set(LATER_PERIODS) <= {r[1] for r in con.execute("PRAGMA table_info(interests)")}
     for table, added in ADDED_COLUMNS.items():
         cols = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
         for name, definition in added.items():
             if name not in cols:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+    if outdated:   # the yields of the open accounts have to be computed again, even those computed today
+        con.execute("UPDATE interests SET calc_date=NULL WHERE account IN (SELECT id FROM accounts WHERE status='Open')")
+        con.commit()
 
 
 def connect(path=None):

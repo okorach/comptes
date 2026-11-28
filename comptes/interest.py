@@ -12,6 +12,11 @@ from bisect import bisect_right
 
 from . import calc
 
+# the periods of the yields: name of the rate -> number of years; "y_all" is since the first deposit
+PERIOD_YEARS = {"y1": 1, "y2": 2, "y3": 3, "y4": 4, "y5": 5, "y8": 8}
+RATE_KEYS = (*PERIOD_YEARS, "y_all")
+NATIVE_COLUMNS = tuple("n" + k.removeprefix("y") for k in RATE_KEYS)   # same rates in the currency of the account
+
 EPS = 1e-12
 
 
@@ -73,7 +78,7 @@ def rate_for_period(balances, deposits, start, end, period):
 
 
 def key_interests(con: sqlite3.Connection, account: str, now: dt.datetime | None = None, native: bool = False) -> tuple[dict, int]:
-    """Return {'y1','y3','y5','y8','y_all'} gross rates (None where not applicable).
+    """Return the gross rates of RATE_KEYS (None where not applicable).
     With native=True the rates are computed on the amounts in the currency of the account (no exchange rate effect)."""
     # shares accounts have no stored native balance: it is quantity x price
     amount_col, balance_col = ("native_amount", "COALESCE(native_balance, qty*price)") if native else ("amount_main", "balance_main")
@@ -85,13 +90,13 @@ def key_interests(con: sqlite3.Connection, account: str, now: dt.datetime | None
         f"SELECT date,{amount_col} FROM deposits WHERE account=? ORDER BY date", (account,)) if r[1] is not None]
     balances = [(r[0], r[1]) for r in con.execute(
         f"SELECT date,{balance_col} FROM transactions WHERE account=? AND {balance_col} IS NOT NULL ORDER BY date,id", (account,))]
-    out = {k: None for k in ("y1", "y3", "y5", "y8", "y_all")}
+    out = dict.fromkeys(RATE_KEYS)
     if not deposits or not balances:
         return out, period
     first = dt.datetime.fromisoformat(deposits[0][0])
     nbr_years = int(_days(first, now) // 365) + 1
     day = 28 if (now.month == 2 and now.day == 29) else now.day
-    for key, n in (("y1", 1), ("y3", 3), ("y5", 5), ("y8", 8)):
+    for key, n in PERIOD_YEARS.items():
         if nbr_years >= n:
             start = dt.datetime(now.year - n, now.month, day)
             out[key] = rate_for_period(balances, deposits, start, now, period)
@@ -114,9 +119,9 @@ def recalc(con, account, now=None):
     rates = net(key_interests(con, account, now)[0])
     foreign = acc["currency"] not in (None, calc.master_currency(con))
     native = net(key_interests(con, account, now, native=True)[0]) if foreign else dict.fromkeys(rates)
-    con.execute("INSERT OR REPLACE INTO interests(account,calc_date,y1,y3,y5,y8,y_all,n1,n3,n5,n8,n_all) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (account, now.isoformat(timespec="seconds"), rates["y1"], rates["y3"], rates["y5"], rates["y8"], rates["y_all"],
-                 native["y1"], native["y3"], native["y5"], native["y8"], native["y_all"]))
+    columns = ("account", "calc_date", *RATE_KEYS, *NATIVE_COLUMNS)
+    values = (account, now.isoformat(timespec="seconds"), *(rates[k] for k in RATE_KEYS), *(native[k] for k in RATE_KEYS))
+    con.execute(f"INSERT OR REPLACE INTO interests({','.join(columns)}) VALUES({','.join('?' * len(columns))})", values)
     return rates
 
 

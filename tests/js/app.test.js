@@ -143,8 +143,8 @@ test('rateHtml shows the yield in EUR with the yield in the account currency bel
 
 test('rateCells renders one cell per period', () => {
   const rateCells = load().get('rateCells');
-  const cells = rateCells({y1: 0.1, n1: 0.05, y3: null, n3: null, y5: 0.2, n5: 0.1, y8: null, n8: null, y_all: 0.3, n_all: 0.2, currency: 'CHF'});
-  assert.equal(cells.match(/<td class="n">/g).length, 5);
+  const cells = rateCells({y1: 0.1, n1: 0.05, y2: null, n2: null, y4: null, n4: null, y3: null, n3: null, y5: 0.2, n5: 0.1, y8: null, n8: null, y_all: 0.3, n_all: 0.2, currency: 'CHF'});
+  assert.equal(cells.match(/<td class="n">/g).length, 7);
   assert.equal(cells.match(/<small/g).length, 3);
 });
 
@@ -1105,14 +1105,14 @@ test('the account page asks for all the transactions, not only the latest ones',
   assert.doesNotMatch(html, /plus récentes/);
 });
 
-const yieldRow = (account, calc_date, status = 'Open', last_date = todayIso()) => ({account, type: 'Livret', status, currency: 'EUR', calc_date, last_date, y1: 0.02, n1: null, y3: null, n3: null, y5: null, n5: null, y8: null, n8: null, y_all: null, n_all: null});
+const yieldRow = (account, calc_date, status = 'Open', last_date = todayIso()) => ({account, type: 'Livret', status, currency: 'EUR', calc_date, last_date, y1: 0.02, n1: null, y2: null, n2: null, y4: null, n4: null, y3: null, n3: null, y5: null, n5: null, y8: null, n8: null, y_all: null, n_all: null});
 
 test('the yields table has no « Calculé le » column', async () => {
   const {ctx, els} = load(async url => ({json: async () => (url.includes('interests') ? [yieldRow('A', todayIso())] : url.endsWith('/meta') ? {categories: [], master_currency: 'EUR'} : [])}));
   await ctx.interests();
   const html = els['#main'].innerHTML;
   assert.doesNotMatch(html, /Calculé le<|Trier par Calculé le|Filtrer Calculé le/);
-  assert.equal((html.match(/<thead><tr>(.*?)<\/tr>/s)[1].match(/<th[ >]/g) || []).length, 7);   // Compte, Type and the five periods
+  assert.equal((html.match(/<thead><tr>(.*?)<\/tr>/s)[1].match(/<th[ >]/g) || []).length, 9);   // Compte, Type and the seven periods
 });
 
 test('an open account with no balance for more than 3 months has an orange bubble, more than 1 year a red one, with the last update in the tooltip', () => {

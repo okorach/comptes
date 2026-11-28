@@ -123,8 +123,47 @@ class NativeInterestTest(unittest.TestCase):
             con = connect(path)
             cols = {r[1] for r in con.execute("PRAGMA table_info(interests)")}
             con.close()
-            self.assertLessEqual({"n1", "n3", "n5", "n8", "n_all"}, cols)
+            self.assertLessEqual({"y2", "y4", "n1", "n2", "n3", "n4", "n5", "n8", "n_all"}, cols)
         finally:
+            os.remove(path)
+
+    def test_yields_over_2_and_4_years(self):
+        con, path = make_db()
+        try:
+            # +10 % a year for 3 years: there is a rate over 1, 2 and 3 years, the 4 years one exists as the account is in its 4th year
+            for year, balance in enumerate((1000.0, 1100.0, 1210.0, 1331.0)):
+                ops.add_transaction(con, "Epargne", {"date": f"{2021 + year}-01-01", "native_balance": str(balance)})
+            ops.add_deposit(con, "Epargne", "2021-01-01", "1000")
+            interest.recalc(con, "Epargne", dt.datetime(2024, 1, 1))
+            row = con.execute("SELECT y1, y2, y3, y4, y5 FROM interests WHERE account='Epargne'").fetchone()
+            tax = 1 - (con.execute("SELECT tax FROM accounts WHERE id='Epargne'").fetchone()[0] or 0)
+            for key in ("y1", "y2", "y3"):
+                self.assertAlmostEqual(row[key], 0.10 * tax, places=3)
+            self.assertIsNotNone(row["y4"])
+            self.assertIsNone(row["y5"])
+        finally:
+            con.close()
+            os.remove(path)
+
+    def test_yields_stored_without_the_new_periods_are_computed_again(self):
+        con, path = make_db()
+        try:
+            con.execute("UPDATE accounts SET status='Closed' WHERE id='Suisse'")
+            con.execute("DROP TABLE interests")
+            con.execute("CREATE TABLE interests(account TEXT PRIMARY KEY, calc_date TEXT, y1 REAL, y3 REAL, y5 REAL, y8 REAL, y_all REAL)")
+            con.executemany("INSERT INTO interests(account,calc_date) VALUES(?,'2024-01-01')", [("Epargne",), ("Suisse",)])
+            con.commit()
+            con.close()
+            con = connect(path)
+            dates = dict(con.execute("SELECT account, calc_date FROM interests").fetchall())
+            self.assertEqual(dates, {"Epargne": None, "Suisse": "2024-01-01"})   # closed accounts are not computed again
+            con.execute("UPDATE interests SET calc_date='2024-02-01'")
+            con.commit()
+            con.close()
+            con = connect(path)                                                  # once only
+            self.assertEqual(con.execute("SELECT calc_date FROM interests WHERE account='Epargne'").fetchone()[0], "2024-02-01")
+        finally:
+            con.close()
             os.remove(path)
 
     def test_native_rate_of_a_shares_account_uses_quantity_times_price(self):
