@@ -227,7 +227,8 @@ function txRow(t, foreign, aid, hasFx = false, amounts = true, duplicates = new 
   const origin = hasFx ? `<td class="n mut">${num(t.fx_amount, '')}</td><td>${esc(t.fx_currency)}</td>` : '';
   const edit = `editTx(${esc(JSON.stringify(t))})`, del = `delTx(${Number(t.id)},'${jsq(aid)}')`;
   const budget = t.in_budget ? ` <span class="mut">(${esc(t.in_budget)})</span>` : '';
-  const categoryCell = category ? '<td>' + esc(t.subcategory) + budget + '</td>' : '';
+  const categoryText = t.subcategory ? esc(t.subcategory) : categoryInput(t);   // no category yet: it is typed in the cell
+  const categoryCell = category ? '<td>' + categoryText + budget + '</td>' : '';
   return `<tr id="tx-${Number(t.id)}"${t.id === FOCUS ? ' class="hl"' : ''}><td class="nw">${esc(t.date)}</td>${amount}<td class="n">${num(t.balance_main)}</td>${native}${origin}<td>${esc(t.description)}</td>${categoryCell}
   <td class="s actions">${iconButton('pen', 'Modifier', edit)}${iconButton('trash', 'Supprimer', del)}</td></tr>`;
 }
@@ -276,6 +277,108 @@ const txColumns = (foreign, cur, hasFx, amounts = true, category = true) => [
   ...(hasFx ? [{label: "Montant d'origine", num: true, value: t => t.fx_amount}, {label: "Devise d'origine", value: t => t.fx_currency}] : []),
   {label: 'Description', filter: 'text', value: t => t.description}, ...(category ? [{label: 'Catégorie', filter: 'checks', value: t => t.subcategory}] : []), {label: '', sort: false, filter: false, clearButton: true, value: () => null},
 ];
+/* ------------------------------------------------------------ category typed in the table */
+/* A transaction without a category gets it in its cell: a list of the categories narrows as the text is typed */
+let PICK = null;     // {rows, row, names}: the transactions shown, how one is drawn, and the categories
+let PICKER = null;   // {input, matches, on}: the list being shown, and the position of the highlighted category (-1: none)
+const categoryInput = t => '<input class="cat-inline" data-tid="' + Number(t.id) + '" size="14" placeholder="catégorie…" aria-label="Catégorie" autocomplete="off" spellcheck="false"'
+  + ' onfocus="pickerOpen(this)" onclick="pickerOpen(this)" oninput="pickerOpen(this)" onkeydown="pickerKey(event, this)" onblur="pickerLeave(this)">';
+/* The categories a text may mean (whatever the case and the accents): those that start with it, then those that contain it */
+function categoryMatches(text, names){
+  const typed = tableFold(text.trim());
+  const starts = names.filter(n => tableFold(n).startsWith(typed));
+  return [...starts, ...names.filter(n => !starts.includes(n) && tableFold(n).includes(typed))];
+}
+/* The category meant by a text: the one it writes, else the only one it matches; null when there is none or several */
+function resolveCategory(text, names){
+  const typed = tableFold(text.trim());
+  if (!typed) return null;
+  const exact = names.find(n => n === text.trim()) ?? names.find(n => tableFold(n) === typed);
+  if (exact) return exact;
+  const matches = categoryMatches(text, names);
+  return matches.length === 1 ? matches[0] : null;
+}
+const pickerOption = (name, k, on) => '<div class="cat-opt' + (on ? ' on' : '') + '" role="option" aria-selected="' + on + '" onclick="pickerChoose(' + k + ')">' + esc(name) + '</div>';
+function pickerOpen(input){
+  const matches = categoryMatches(input.value, PICK.names);
+  PICKER = {input, matches, on: input.value.trim() && matches.length ? 0 : -1};
+  input.classList.toggle('invalid', false);
+  pickerDraw();
+}
+function pickerDraw(){
+  const pop = $('#cat-pop'), {matches, on} = PICKER;
+  pop.innerHTML = matches.length ? matches.map((n, k) => pickerOption(n, k, k === on)).join('') : '<div class="mut">Aucune catégorie</div>';
+  pop.hidden = false;
+  pickerPlace();
+  pop.querySelector?.('.on')?.scrollIntoView?.({block: 'nearest'});
+}
+/* Under the field, or above it when there is no room below */
+function pickerPlace(){
+  const box = PICKER?.input.getBoundingClientRect?.();
+  if (!box) return;
+  const pop = $('#cat-pop'), above = window.innerHeight - box.bottom < 270 && box.top > window.innerHeight - box.bottom;
+  pop.style.left = Math.max(8, Math.min(box.left, window.innerWidth - 260)) + 'px';
+  pop.style.top = above ? 'auto' : box.bottom + 2 + 'px';
+  pop.style.bottom = above ? window.innerHeight - box.top + 2 + 'px' : 'auto';
+}
+function pickerClose(){
+  PICKER = null;
+  $('#cat-pop').hidden = true;
+}
+function pickerKey(event, input){
+  const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+  if (step) {
+    event.preventDefault();
+    if (!PICKER) pickerOpen(input);
+    const n = PICKER.matches.length;
+    if (n) PICKER.on = PICKER.on < 0 && step < 0 ? n - 1 : (PICKER.on + step + n) % n;
+    pickerDraw();
+  } else if (event.key === 'Escape') {
+    input.value = '';
+    pickerClose();
+  } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && input.value.trim())) {
+    event.preventDefault();
+    const name = PICKER?.matches[PICKER.on];
+    if (name) void saveCategory(input, name, true);
+    else if (input.value.trim()) input.classList.toggle('invalid', true);
+  }
+}
+/* Leaving the field: the category is saved when the text means one without doubt */
+function pickerLeave(input){
+  pickerClose();
+  const name = resolveCategory(input.value, PICK.names);
+  if (name) void saveCategory(input, name, false);
+  else if (input.value.trim()) input.classList.toggle('invalid', true);
+}
+const pickerChoose = k => saveCategory(PICKER.input, PICKER.matches[k], true);
+/* Saves the category of the transaction of a field and redraws its line only (filters, sort and scroll stay);
+   goOn: then go to the next transaction without a category (after the last one, back to the first that is left) */
+async function saveCategory(input, name, goOn){
+  if (input.dataset.saving) return;
+  input.dataset.saving = '1';
+  input.value = name;
+  pickerClose();
+  const pick = PICK, tid = Number(input.dataset.tid);
+  try {
+    await api('transaction/' + tid + '/category', 'POST', {subcategory: name});
+  } catch (e) {
+    delete input.dataset.saving;
+    await errorDialog(e.message);
+    return;
+  }
+  const t = pick.rows.find(r => r.id === tid);
+  t.subcategory = name;
+  if (EDIT === tid) { EDIT_SUB = name; if ($('#f_sub')) $('#f_sub').value = name; }   // the transaction is also in the form
+  tableAddValue(pick.rows, 'Catégorie', name);
+  if (goOn) {
+    const fields = [...document.querySelectorAll('input.cat-inline')], at = fields.indexOf(input);
+    [...fields.slice(at + 1), ...fields.slice(0, Math.max(at, 0))][0]?.focus();
+  }
+  const line = $('#tx-' + tid);
+  if (line) line.outerHTML = pick.row(t);
+}
+window.addEventListener('scroll', pickerPlace, true);
+window.addEventListener('hashchange', () => { if (PICKER) pickerClose(); });
 /* Input fields of an entry, depending on the way the balance of the account is kept */
 function modeFields(a, cur, lastQty = ''){
   if (a.mode === 'snapshot') return `<label>Solde (${cur})<input id="f_bal" size="12"></label>`;
@@ -309,6 +412,10 @@ async function account(id, msg = '', focus = null){
     ? `<label class="inline">Importer ${formatSelect}<input type="file" id="imp_file" accept=".csv,.xlsx,.txt" onchange="importPreview('${jsq(a.id)}')"></label>${latestButton}` : '';
   const last = tr.find(t => t.date <= new Date().toISOString().slice(0, 10));   // the transactions are the latest first: the balance of today is the one of the first that is not in the future
   const balance = last?.balance_main ?? 0, nativeBalance = foreign ? `<div class="mut d">${num(last?.native_balance ?? 0, sym(a.currency))}</div>` : '';
+  const drawRow = t => txRow(t, foreign, a.id, hasFx, showsAmount(a), duplicates, !fixed);
+  const names = [...new Set([...m.categories.map(c => c.subcategory), ...tr.map(t => t.subcategory)].filter(Boolean))].toSorted(tableCompare);
+  PICK = {rows: tr, row: drawRow, names};
+  pickerClose();
   $('#main').innerHTML = `<div class="account-head"><h2><span class="d">${esc(a.id)}</span> <span class="mut d" style="font-size:13px">${esc(a.type)} · ${esc(bank)} · ${esc(a.currency)} · ${esc(a.status)}${a.availability ? " · dispo " + esc(a.availability) : ""}</span></h2>
   <div class="account-balance"><div class="mut">Solde</div><div class="big">${num(balance)}</div>${nativeBalance}</div></div>
   <div class="row">${focus ? '<button onclick="location.hash=\'#/search\'">← Retour à la recherche</button>' : '<button onclick="location.hash=\'#/\'">← Retour</button>'}
@@ -322,7 +429,7 @@ async function account(id, msg = '', focus = null){
   <label>Description<input id="f_desc" size="34"${autoText}></label>${categoryField}
   ${a.in_budget ? '<label>Lissage (mois)<input id="f_bud" size="4" placeholder="vide"></label>' : ''}
   <button class="primary" onclick="saveTx('${jsq(a.id)}')">Enregistrer</button><button onclick="resetForm()">Annuler</button></div><div id="form_err" class="err"></div></div>
-  <div class="account-grid ${hasDep ? '' : 'solo'}"><div class="g-tx">${dataTable(txColumns(foreign, sym(a.currency), hasFx, showsAmount(a), !fixed), tr, t => txRow(t, foreign, a.id, hasFx, showsAmount(a), duplicates, !fixed), {noun: 'écritures'})}</div>
+  <div class="account-grid ${hasDep ? '' : 'solo'}"><div class="g-tx">${dataTable(txColumns(foreign, sym(a.currency), hasFx, showsAmount(a), !fixed), tr, drawRow, {noun: 'écritures'})}</div>
   ${hasDep ? yieldsPanel(info, a) + depositsPanel(info, a, cur) : ''}</div>`;
   EDIT = null;
   $('#f_px')?.focus?.();   // shares: the price is what is typed

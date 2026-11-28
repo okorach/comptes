@@ -114,6 +114,18 @@ def set_not_duplicate(con: sqlite3.Connection, tid: int, value: bool = True) -> 
     return cur.rowcount > 0
 
 
+def set_transaction_category(con: sqlite3.Connection, tid: int, subcategory: str) -> bool:
+    """Puts a transaction in a category that exists, and changes nothing else (amounts and balances do not depend on it).
+    False when the transaction does not exist; ValueError for an unknown category."""
+    sub = (subcategory or "").strip()
+    known = con.execute("SELECT 1 FROM categories WHERE subcategory=? UNION SELECT 1 FROM transactions WHERE subcategory=?", (sub, sub))
+    if not sub or not known.fetchone():
+        raise ValueError(f"Catégorie inconnue : {sub}")
+    cur = con.execute("UPDATE transactions SET subcategory=? WHERE id=?", (sub, tid))
+    con.commit()
+    return cur.rowcount > 0
+
+
 def delete_transaction(con, tid):
     row = con.execute("SELECT account FROM transactions WHERE id=?", (tid,)).fetchone()
     if not row:

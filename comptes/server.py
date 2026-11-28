@@ -132,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
             if m == "DELETE": return {"ok": ops.delete_transaction(con, tid)}
         if parts[0] == "transaction" and len(parts) == 3 and parts[2] == "not_duplicate" and m == "POST":
             return {"ok": ops.set_not_duplicate(con, int(parts[1]))}
+        if parts[0] == "transaction" and len(parts) == 3 and parts[2] == "category" and m == "POST":
+            return {"ok": ops.set_transaction_category(con, int(parts[1]), self._body().get("subcategory"))}
         if parts[0] == "deposit" and len(parts) == 2 and m == "DELETE":
             ops.delete_deposit(con, int(parts[1])); return {"ok": True}
         if parts[0] == "account" and len(parts) >= 2:

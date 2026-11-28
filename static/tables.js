@@ -53,6 +53,12 @@ function tableCount(t, shown){
   return shown === total ? `${total} ${t.noun}` : `${shown} / ${total} ${t.noun}`;
 }
 
+/* A value that a row gets after its table was drawn is added to the list of check boxes of the column */
+function tableAddValue(rows, label, value){
+  const cols = [...tables.values()].filter(t => t.rows === rows).flatMap(t => t.cols);
+  for (const col of cols.filter(c => c.label === label && c.values && !c.values.includes(value))) col.values = [...col.values, value].toSorted(tableCompare);
+}
+
 /* Redraws the body, the counter and the sort marks (the header and its filters stay untouched, so a text being typed is not lost) */
 function tableRefresh(id){
   const t = tables.get(id);
