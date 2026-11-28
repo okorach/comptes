@@ -1234,12 +1234,13 @@ test('the import preview lists the new entries (200 at most), escaped', async ()
 });
 
 test('the list of the exchange rates shows the latest 12, and the amounts of an import go through base 64 unchanged', async () => {
-  const rates = Array.from({length: 20}, (_, i) => ({date: '2024-01-' + String(i + 1).padStart(2, '0'), rate: 1 + i / 10}));
+  const rates = Array.from({length: 20}, (_, i) => ({date: '2024-01-' + String(i + 1).padStart(2, '0'), rate: [1.11, 0.93, 1.234567][i] ?? 1}));
   const {ctx, els, mk} = load(async () => ({json: async () => rates}));
   mk('#x_cur').value = 'CHF';
   await ctx.fxList();
   assert.equal((els['#fxl'].innerHTML.match(/<tr>/g) || []).length, 12);
-  assert.match(els['#fxl'].innerHTML, /^<table><tr><td>2024-01-01<\/td><td class="n">1<\/td><\/tr>/);
+  assert.match(els['#fxl'].innerHTML, /^<table><tr><td>2024-01-01<\/td><td class="n">1,1100<\/td><\/tr>/);                // always 4 decimals
+  assert.match(els['#fxl'].innerHTML, /<td class="n">0,9300<\/td>[\s\S]*<td class="n">1,2346<\/td>[\s\S]*<td class="n">1,0000<\/td>/);
 });
 
 test('unticking and ticking a category of the spending page keeps at least an empty exclusion', async () => {

@@ -593,7 +593,7 @@ async function refreshRates(){
 }
 async function fxList(){
   const cur = $('#x_cur').value, rows = await api('fx?currency=' + cur);
-  const fxRow = r => `<tr><td>${r.date}</td><td class="n">${formatNumber(r.rate, 0, 6)}</td></tr>`;
+  const fxRow = r => `<tr><td>${r.date}</td><td class="n">${formatNumber(r.rate, 4)}</td></tr>`;
   $('#fxl').innerHTML = '<table>' + rows.slice(0, 12).map(fxRow).join('') + '</table>';
 }
 async function addFx(){ try { await api('fx', 'POST', {currency: $('#x_cur').value, date: $('#x_date').value, rate: $('#x_rate').value.replace(',', '.')}); await fxList(); } catch (e) { await errorDialog(e.message); } }
