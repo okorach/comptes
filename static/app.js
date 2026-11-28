@@ -298,7 +298,7 @@ function resolveCategory(text, names){
   const matches = categoryMatches(text, names);
   return matches.length === 1 ? matches[0] : null;
 }
-const pickerOption = (name, k, on) => '<div class="cat-opt' + (on ? ' on' : '') + '" role="option" aria-selected="' + on + '" onclick="pickerChoose(' + k + ')">' + esc(name) + '</div>';
+const pickerOption = (name, k, on) => '<button type="button" tabindex="-1" class="cat-opt' + (on ? ' on' : '') + '" aria-current="' + on + '" onclick="pickerChoose(' + k + ')">' + esc(name) + '</button>';
 function pickerOpen(input){
   const matches = categoryMatches(input.value, PICK.names);
   PICKER = {input, matches, on: input.value.trim() && matches.length ? 0 : -1};

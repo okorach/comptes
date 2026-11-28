@@ -1445,10 +1445,10 @@ test('only a transaction without a category has a field to type it in the table'
 test('the list of the categories narrows as it is typed, whatever the case and the accents', async () => {
   const {ctx, els, input} = await pickerPage();
   ctx.pickerOpen(input);
-  assert.deepEqual([...els['#cat-pop'].innerHTML.matchAll(/role="option"[^>]*>([^<]*)</g)].map(x => x[1]), ['Alimentation', 'Santé', 'Sport']);
+  assert.deepEqual([...els['#cat-pop'].innerHTML.matchAll(/class="cat-opt[^>]*>([^<]*)</g)].map(x => x[1]), ['Alimentation', 'Santé', 'Sport']);
   input.value = 'sante';
   ctx.pickerOpen(input);
-  assert.match(els['#cat-pop'].innerHTML, /class="cat-opt on"[^>]*>Santé<\/div>$/);
+  assert.match(els['#cat-pop'].innerHTML, /class="cat-opt on"[^>]*>Santé<\/button>$/);
   input.value = 'zzz';
   ctx.pickerOpen(input);
   assert.match(els['#cat-pop'].innerHTML, /Aucune catégorie/);
