@@ -30,6 +30,18 @@ The database is a single SQLite file (`comptes.db`, git-ignored). Back it up lik
 | (manual rate tables) | **Exchange rates retrieved from the internet** (ECB reference rates through frankfurter.dev, no key): one rate per week, from the oldest data of each currency, only for the weeks that have none yet. Done in the background each time the app starts (if the internet is reachable, silently skipped otherwise) and with the « Mettre à jour depuis Internet » button; balances and yields are then recomputed. Set `COMPTES_NO_FX_UPDATE=1` to never go online |
 | (EUR only) | **Master currency** of the application (Administration page, EUR by default): totals, balances and yields of all accounts are computed in it, whatever the currency of each account. Changing it recomputes everything. Exchange rates stay stored as units of currency per EUR, so the master currency needs rates (EUR does not) |
 
+## Merging accounts into a multi-currency account
+
+Accounts in one currency each (one per currency of a bank) can become one multi-currency account, their transactions being
+moved with their categories, and be reconciled with a statement of the bank (the missing lines are added):
+
+```
+python -m comptes.merge_accounts --into Bank --currency CHF --statement export.csv "Bank CHF" "Bank EUR"
+```
+
+This only tries on a temporary copy and prints the result. Stop the application and add `--apply` to change the database,
+which is backed up next to itself first.
+
 ## Rules reproduced from the workbook
 
 * Account modes: `flow` (you enter amounts), `multi` (amounts in several currencies; the Revolut and Yuh imports take them all),
