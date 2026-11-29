@@ -155,7 +155,7 @@ async function spending(){
   const s = r.series;
   // the matrix has its own grouping and column « Zero »: asked again only when it differs from the page
   const left = matrixExclude(r.excluded, SP.zeroColumn);
-  const same = SP.matrixGroup === SP.group && left.toSorted().join(',') === r.excluded.toSorted().join(',');
+  const same = SP.matrixGroup === SP.group && left.length === r.excluded.length && left.every(c => r.excluded.includes(c));
   const mr = same ? r : await api(`spending?group=${SP.matrixGroup}&months=${SP.months}&exclude=${enc(left.join(','))}`);
   const periods = mr.series.map(x => x.period);
   const chips = r.all_categories.concat(r.all_categories.includes('(sans catégorie)') ? [] : ['(sans catégorie)']).map(c =>
