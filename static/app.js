@@ -136,6 +136,13 @@ function incompleteBubble(period, group, today = new Date()){
   const current = {year: String(year), quarter: `${year}-T${Math.floor(today.getMonth() / 3) + 1}`, month: `${year}-${String(today.getMonth() + 1).padStart(2, '0')}`}[group];
   return period === current ? bubble(true, {year: 'Année incomplète', quarter: 'Trimestre incomplet', month: 'Mois incomplet'}[group]) : '';
 }
+/* The general category left out of the total of a period of the matrix */
+const NOT_IN_TOTAL = 'Zero';
+/* Total of a period over the general categories of the matrix; null when none has an amount */
+function periodTotal(matrix, period){
+  const amounts = Object.entries(matrix).filter(([c, row]) => c !== NOT_IN_TOTAL && row[period] != null).map(([, row]) => row[period]);
+  return amounts.length ? amounts.reduce((s, v) => s + v, 0) : null;
+}
 const GROUPINGS = [['month', 'Mois'], ['quarter', 'Trimestre'], ['year', 'Année']];
 async function spending(){
   await meta();
@@ -158,7 +165,8 @@ async function spending(){
   };
   const cats = Object.keys(mr.matrix).sort((a, b) => (r.categories.findIndex(x => x.category === a)) - (r.categories.findIndex(x => x.category === b)));
   // one row per period (the latest first), one column per category
-  const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
+  const totalCell = p => '<td class="n total-col">' + num(periodTotal(mr.matrix, p), sym(MASTER), 0) + '</td>';
+  const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + totalCell(p) + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
   $('#main').innerHTML = `<h2>Dépenses</h2>
   <div class="row"><label>Regroupement<select onchange="SP.group=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.group === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
   <label>Période<select onchange="SP.months=+this.value;spending()">${[[12, '12 mois'], [24, '24 mois'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans'], [600, 'Tout']].map(([v, l]) => `<option value="${v}" ${SP.months === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -169,7 +177,7 @@ async function spending(){
   ${r.categories.map(c => `<tr><td>${esc(c.category)}</td><td class="n ${cls(-c.total)}">${num(c.total)}</td><td class="n">${pct(c.pct)}</td></tr>`).join('')}</table></details>
   ${paneStart('period', 'Par période')}<div class="scroll" style="max-height:420px;overflow-y:auto"><table><tr><th>Période</th><th class="n">Lissées</th><th class="n">Brutes</th>${SP.group === 'month' ? '<th class="n">Moy. 12 mois</th>' : ''}</tr>
   ${s.slice().reverse().map(x => `<tr><td>${x.period}${incompleteBubble(x.period, SP.group)}</td><td class="n">${num(x.spread)}</td><td class="n">${num(x.raw)}</td>${avgCell(x)}</tr>`).join('')}</table></div></details></div>
-  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.matrixGroup === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="scroll"><table><tr><th>Période</th>${cats.map(c => `<th class="n d">${esc(c)}</th>`).join('')}</tr>
+  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.matrixGroup === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="scroll"><table><tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${cats.map(c => `<th class="n d">${esc(c)}</th>`).join('')}</tr>
   ${periods.slice().reverse().map(matrixRow).join('')}</table></div>`;
 }
 function toggleCat(c, included){

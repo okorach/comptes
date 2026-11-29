@@ -116,7 +116,7 @@ input,select{max-width:100%}
 /* category typed in a line of the transactions, and its list */
 .data input.cat-inline{width:100%;min-width:110px;padding:1px 6px;font-size:13px} .data input.cat-inline.invalid{border-color:var(--neg);color:var(--neg)}
 a.drill{color:inherit;text-decoration:none} a.drill:hover,a.drill:focus-visible{text-decoration:underline;color:var(--acc)} tr.moved td{opacity:.6}
-.data td.cat input.cat-inline{width:170px} a.tx-link{color:var(--acc)}
+.data td.cat input.cat-inline{width:170px} a.tx-link{color:var(--acc)} td.total-col{font-weight:600}
 #cat-pop{position:fixed;z-index:30;min-width:200px;max-width:min(320px,calc(100vw - 16px));max-height:260px;overflow-y:auto;padding:4px 0;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);font-size:13px}
 #cat-pop[hidden]{display:none} #cat-pop>*{display:block;width:100%;padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #cat-pop .cat-opt{border:0;border-radius:0;background:none;text-align:left;cursor:pointer} #cat-pop .cat-opt:hover,#cat-pop .cat-opt.on{background:var(--acc);color:var(--bg)}
 .table-count{display:flex;align-items:center;gap:12px;flex-wrap:wrap} button.clear-filters{padding:2px 8px;font-size:12px}
