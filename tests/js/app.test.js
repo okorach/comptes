@@ -1715,3 +1715,56 @@ test('a window of months is found in the periods of any grouping', () => {
   assert.deepEqual(indices(['2021', '2022', '2023'], '2023-05', '9999-12'), [1, 2]);   // two periods at least
   assert.deepEqual(indices(['2023', '2024'], '2024-01', '9999-12'), [0, 1]);           // too few for sliders: all
 });
+
+/* ---------------------------------------------------------------- multi-currency accounts */
+async function multiPage(currency = 'CHF', calls = []) {
+  const txs = [{id: 2, date: '2024-01-02', description: 'Taxi', subcategory: 'Sport', currency: 'EUR<', native_amount: -5, native_balance: 20, amount_main: -5, balance_main: 120, account_balance: 114},
+    {id: 1, date: '2024-01-01', description: 'Start', subcategory: 'Sport', currency: 'CHF', native_amount: 95, native_balance: 95, amount_main: 100, balance_main: 100, account_balance: 95}];
+  const info = {account: {id: 'Multi', type: 'Courant', bank: 'Revolut', currency, status: 'Open', mode: 'multi'}, interests: null, deposits: [],
+    balances: [{currency: 'CHF', balance: 95, converted: 95}, {currency: 'EUR<', balance: 20, converted: 19}], import_format: 'Revolut'};
+  const page = load(async (url, init) => {
+    if (init?.method === 'POST') calls.push(JSON.parse(init.body));
+    return {json: async () => (url.endsWith('transactions') ? txs : url.endsWith('/meta') ? {categories: [], currencies: ['USD', 'EUR'], master_currency: 'EUR'} : info)};
+  });
+  await settle();
+  await page.ctx.account('Multi');
+  return {...page, txs};
+}
+
+test('a multi-currency account shows its total in its currency, a balance per currency, and the currency of each transaction', async () => {
+  const {els} = await multiPage();
+  const html = plain(els['#main'].innerHTML);
+  assert.match(html, /<div class="mut">Solde<\/div><div class="big">114,00 CHF<\/div><div class="mut d">120,00 €<\/div>/);
+  assert.match(html, /<table class="balances">[\s\S]*<td>CHF<\/td><td class="n ">95,00 CHF<\/td><td class="n mut"><\/td>[\s\S]*<td>EUR&lt;<\/td><td class="n ">20,00 EUR&lt;<\/td><td class="n mut">19,00 CHF<\/td>/);
+  assert.match(html, /<td class="n neg">-5,00 <\/td><td>EUR&lt;<\/td><td class="n">20,00 <\/td><td class="n mut">-5,00 €<\/td><td class="n">120,00 €<\/td><td class="n">114,00 CHF<\/td><td>Taxi<\/td>/);
+  assert.match(html, /<input id="f_cur" list="f_curs" size="5" maxlength="3" value="CHF" data-own="CHF">/);
+  assert.match(html, /<option>CHF<\/option><option>EUR&lt;<\/option><option>USD<\/option>/);
+  assert.match(html, /id="imp_file"/);
+});
+
+test('a multi-currency account in the currency of the application has a single total', async () => {
+  const {els} = await multiPage('EUR');
+  const html = plain(els['#main'].innerHTML);
+  assert.match(html, /<div class="big">114,00 €<\/div><\/div>/);
+  assert.equal((html.match(/Solde total/g) || []).length, 2);   // one column: its title and the label of its sort
+});
+
+test('the currency of an entry is sent with it, and taken back when it is edited', async () => {
+  const calls = [];
+  const {ctx, mk, txs} = await multiPage('CHF', calls);
+  ctx.editTx(txs[0]);
+  assert.equal(mk('#f_cur').value, 'EUR<');
+  mk('#f_cur').dataset.own = 'CHF';
+  ctx.resetForm();
+  assert.equal(mk('#f_cur').value, 'CHF');
+  mk('#f_cur').value = 'USD';
+  mk('#f_date').value = '2024-01-03';
+  await ctx.saveTx('Multi');
+  assert.equal(calls[0].currency, 'USD');
+});
+
+test('two transactions of the same amount in two currencies are not duplicates', () => {
+  const t = (id, currency) => ({id, date: '2024-01-01', native_amount: -5, description: 'x', currency});
+  const ids = load().ctx.duplicateIds([t(1, 'CHF'), t(2, 'EUR'), t(3, 'EUR')]);
+  assert.deepEqual([...ids], [2, 3]);
+});

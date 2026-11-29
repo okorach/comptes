@@ -130,7 +130,8 @@ class Handler(BaseHTTPRequestHandler):
             return [dict(r) for r in rows]
         if parts[0] == "transaction" and len(parts) == 2:
             tid = int(parts[1])
-            if m == "PUT": return {"ok": ops.update_transaction(con, tid, self._body())}
+            if m == "PUT":
+                return {"ok": self.update_transaction(con, tid, self._body())}
             if m == "DELETE": return {"ok": ops.delete_transaction(con, tid)}
         if parts[0] == "transaction" and len(parts) == 3 and parts[2] == "not_duplicate" and m == "POST":
             return {"ok": ops.set_not_duplicate(con, int(parts[1]))}
@@ -154,16 +155,19 @@ class Handler(BaseHTTPRequestHandler):
                     return {"ok": True}
                 dep = con.execute("SELECT * FROM deposits WHERE account=? ORDER BY date DESC", (acc,)).fetchall()
                 it = con.execute("SELECT * FROM interests WHERE account=?", (acc,)).fetchone()
-                return {"account": dict(a), "deposits": [dict(r) for r in dep], "interests": dict(it) if it else None,
+                balances = calc.currency_balances(con, acc) if a["mode"] == "multi" else None
+                return {"account": dict(a), "deposits": [dict(r) for r in dep], "interests": dict(it) if it else None, "balances": balances,
                         "import_format": bankimport.import_format(a["bank"]), "latest_export": a["bank"] in bankimport.EXPORT_FILES,
                         "import_formats": [*bankimport.BANK_FORMATS, bankimport.GENERIC_FORMAT]}
             if sub == "transactions":
                 if m == "POST":
-                    return {"id": ops.add_transaction(con, acc, self._body())}
+                    d = self._body()
+                    rates.ensure_for(con, acc, [d])
+                    return {"id": ops.add_transaction(con, acc, d)}
                 limit = int(q["limit"]) if q.get("limit") else -1   # all the transactions unless a limit is asked (-1: no limit in SQLite)
                 rows = con.execute(
                     "SELECT id,date,amount_main,balance_main,native_amount,native_balance,description,subcategory,in_budget,qty,price,"
-                    "fx_currency,fx_amount,fx_auto,not_duplicate "
+                    "fx_currency,fx_amount,fx_auto,not_duplicate,currency,account_balance "
                     "FROM transactions WHERE account=? ORDER BY date DESC, id DESC LIMIT ?",
                     (acc, limit)).fetchall()
                 return [dict(r) for r in rows]
@@ -180,11 +184,19 @@ class Handler(BaseHTTPRequestHandler):
                 parsed = bankimport.parse(bank, a, d["filename"], content, subs)
                 new, dup = bankimport.split_new(con, acc, parsed)
                 if d.get("commit"):
+                    rates.ensure_for(con, acc, new)
                     bankimport.commit_new(con, acc, new)
                 return {"new": new, "duplicates": len(dup), "committed": bool(d.get("commit")), "filename": d["filename"]}
             if sub == "export.csv":
                 return self.export_csv(con, a)
         raise ValueError("route inconnue: " + path)
+
+    @staticmethod
+    def update_transaction(con, tid, d):
+        row = con.execute("SELECT account,currency FROM transactions WHERE id=?", (tid,)).fetchone()
+        if row:
+            rates.ensure_for(con, row["account"], [{"date": d.get("date"), "currency": d.get("currency") or row["currency"]}])
+        return ops.update_transaction(con, tid, d)
 
     @staticmethod
     def _counts(con, acc):
@@ -205,8 +217,9 @@ class Handler(BaseHTTPRequestHandler):
     def export_csv(self, con, a):
         acc = a["id"]
         EXPORTED[acc] = (time.time(), *self._counts(con, acc))   # what a deletion of the account needs
-        tr = con.execute("SELECT date,native_amount,native_balance,description,subcategory,fx_currency,fx_amount,qty,price,in_budget FROM transactions "
-                         "WHERE account=? ORDER BY date,id", (acc,)).fetchall()
+        extra = ",currency" if a["mode"] == "multi" else ""
+        tr = con.execute("SELECT date,native_amount,native_balance,description,subcategory,fx_currency,fx_amount,qty,price,in_budget"
+                         f"{extra} FROM transactions WHERE account=? ORDER BY date,id", (acc,)).fetchall()
         dep = con.execute("SELECT date,native_amount FROM deposits WHERE account=? ORDER BY date", (acc,)).fetchall()
         buf = io.StringIO(); w = csv.writer(buf, lineterminator="\n")
         meta = [f"ExportDate={__import__('datetime').datetime.now():%Y-%m-%d %H:%M:%S}", f"AccountId={acc}",
@@ -216,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
         if dep: meta.append(f"NbrDeposits={len(dep)}")
         w.writerow(meta)
         # date, amount and balance in the account currency, description, subcategory, original currency and amount, number of shares, price, smoothing
+        # (multi-currency accounts: amount and balance in the currency of the transaction, which is one more column)
         for r in tr: w.writerow(list(r))
         for r in dep: w.writerow([r[0], r[1]])
         name = re.sub(r"[^\w.-]+", "_", acc) + ".csv"

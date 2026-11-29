@@ -35,7 +35,7 @@ def account_summaries(con, as_of=None):
     out = []
     for a in con.execute("SELECT * FROM accounts ORDER BY status DESC, availability, id"):
         t = con.execute(
-            "SELECT date,balance_main,native_balance FROM transactions WHERE account=? AND date<=? "
+            "SELECT date,balance_main,native_balance,account_balance FROM transactions WHERE account=? AND date<=? "
             "ORDER BY date DESC, id DESC LIMIT 1", (a["id"], as_of)).fetchone()
         out.append({
             "id": a["id"], "bank": a["bank"], "type": a["type"], "currency": a["currency"],
@@ -43,9 +43,27 @@ def account_summaries(con, as_of=None):
             "in_budget": a["in_budget"],
             "last_date": t["date"] if t else None,
             "balance_main": t["balance_main"] if t else 0.0,
-            "balance_native": t["native_balance"] if t else 0.0,
+            # in the currency of the account: for a multi-currency account, all its currencies converted into it
+            "balance_native": t["account_balance" if a["mode"] == "multi" else "native_balance"] if t else 0.0,
         })
     return out
+
+
+def currency_balances(con: sqlite3.Connection, acc: str, as_of: str | None = None) -> list[dict]:
+    """Balance of each currency of a multi-currency account on or before as_of: [{currency, balance, converted}], converted being the
+    balance in the currency of the account, at the rates of the date of the last transaction (so, they add up to the account balance).
+    The currency of the account is first."""
+    own = con.execute("SELECT currency FROM accounts WHERE id=?", (acc,)).fetchone()["currency"]
+    rows = con.execute("SELECT date,currency,native_balance FROM transactions WHERE account=? AND date<=? ORDER BY date DESC, id DESC",
+                       (acc, as_of or today_iso())).fetchall()
+    if not rows:
+        return []
+    fx, date = Fx(con), rows[0]["date"]
+    latest: dict[str, float] = {}
+    for r in rows:
+        latest.setdefault(r["currency"] or own, r["native_balance"] or 0.0)
+    return [{"currency": c, "balance": b, "converted": b / fx.rate(c, date) * fx.rate(own, date)}
+            for c, b in sorted(latest.items(), key=lambda item: (item[0] != own, item[0]))]
 
 
 def net_worth_series(con, start="2005-01-01", only_open=False):
@@ -92,7 +110,7 @@ class Fx:
             return 1.0
         ds, rs = self.d.get(cur, ([], []))
         if not ds:
-            raise ValueError(f"no FX rates for {cur}")
+            raise ValueError(f"Pas de taux de change pour {cur} (Administration : « Mettre à jour depuis Internet »)")
         i = bisect_right(ds, date)
         return rs[i - 1] if i else rs[0]
 
@@ -111,13 +129,28 @@ def flow_amount(r: sqlite3.Row, fx: "Fx", rate: float) -> float:
     return r["native_amount"] if r["native_amount"] is not None else 0.0
 
 
+def _recompute_multi(con: sqlite3.Connection, currency: str, rows: list, fx: Fx) -> None:
+    """Multi-currency account (`currency`: the one of the account): a running balance per currency, and the total of all of them,
+    converted at the rates of the date of each transaction, in the master currency and in the currency of the account"""
+    balances: dict[str, float] = {}
+    for r in rows:
+        cur, amount, date = r["currency"] or currency, r["native_amount"] or 0.0, r["date"]
+        balances[cur] = balances.get(cur, 0.0) + amount
+        total = sum(b / fx.rate(c, date) for c, b in balances.items())
+        con.execute("UPDATE transactions SET currency=?,native_amount=?,native_balance=?,amount_main=?,balance_main=?,account_balance=? "
+                    "WHERE id=?", (cur, amount, balances[cur], amount / fx.rate(cur, date), total, total * fx.rate(currency, date), r["id"]))
+
+
 def recompute_account(con, acc, fx=None):
     """Recompute master currency / native amounts and balances for one account from its input fields.
-    flow/static: native_amount is the input; snapshot: native_balance; shares: qty*price."""
+    flow/static: native_amount is the input; multi: native_amount and its currency; snapshot: native_balance; shares: qty*price."""
     fx = fx or Fx(con)
     a = con.execute("SELECT currency,mode FROM accounts WHERE id=?", (acc,)).fetchone()
     cur, mode = a["currency"], a["mode"]
     rows = con.execute("SELECT * FROM transactions WHERE account=? ORDER BY date,id", (acc,)).fetchall()
+    if mode == "multi":
+        _recompute_multi(con, cur, rows, fx)
+        return
     prev_nb = None; prev_eb = None
     for r in rows:
         rate = fx.rate(cur, r["date"])

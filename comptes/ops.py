@@ -1,4 +1,5 @@
 """Write operations: transactions, deposits, accounts."""
+import re
 import sqlite3
 import unicodedata
 
@@ -29,6 +30,19 @@ def _original_amount(con: sqlite3.Connection, acc: str, d: dict) -> tuple[str | 
     if auto:
         calc.Fx(con).rate(cur, d["date"])  # fails early when there is no exchange rate
     return cur, amt, int(auto)
+
+
+def _transaction_currency(con: sqlite3.Connection, acc: str, d: dict, current: str | None = None) -> str | None:
+    """Currency of a transaction of a multi-currency account: the one given, else the current one, else the one of the account
+    (None for the other accounts). ValueError when it is not a currency code or has no exchange rate."""
+    a = con.execute("SELECT currency,mode FROM accounts WHERE id=?", (acc,)).fetchone()
+    if a["mode"] != "multi":
+        return None
+    code = (d.get("currency") or current or a["currency"]).strip().upper()
+    if not re.fullmatch("[A-Z]{3}", code):
+        raise ValueError(f"Devise invalide : {code}")
+    calc.Fx(con).rate(code, d["date"])
+    return code
 
 
 DEFAULT_CATEGORY = "Epargne"                    # the category of the balances of the life insurances and of the shares
@@ -81,26 +95,28 @@ def _entry_defaults(con: sqlite3.Connection, acc: str, d: dict) -> dict:
 def add_transaction(con, acc, d):
     d = _entry_defaults(con, acc, d)
     fx_cur, fx_amt, fx_auto = _original_amount(con, acc, d)
+    currency = _transaction_currency(con, acc, d)
     cur = con.execute(
         "INSERT INTO transactions(account,date,native_amount,native_balance,description,subcategory,in_budget,qty,price,"
-        "fx_currency,fx_amount,fx_auto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        "fx_currency,fx_amount,fx_auto,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (acc, d["date"], _f(d.get("native_amount")), _f(d.get("native_balance")), d.get("description"),
-         d.get("subcategory") or None, _f(d.get("in_budget")), _f(d.get("qty")), _f(d.get("price")), fx_cur, fx_amt, fx_auto))
+         d.get("subcategory") or None, _f(d.get("in_budget")), _f(d.get("qty")), _f(d.get("price")), fx_cur, fx_amt, fx_auto, currency))
     calc.recompute_account(con, acc)
     con.commit()
     return cur.lastrowid
 
 
 def update_transaction(con, tid, d):
-    row = con.execute("SELECT account FROM transactions WHERE id=?", (tid,)).fetchone()
+    row = con.execute("SELECT account,currency FROM transactions WHERE id=?", (tid,)).fetchone()
     if not row:
         return False
     fx_cur, fx_amt, fx_auto = _original_amount(con, row["account"], d)
+    currency = _transaction_currency(con, row["account"], d, row["currency"])
     con.execute(
         "UPDATE transactions SET date=?,native_amount=?,native_balance=?,description=?,subcategory=?,"
-        "in_budget=?,qty=?,price=?,fx_currency=?,fx_amount=?,fx_auto=?,not_duplicate=0 WHERE id=?",
+        "in_budget=?,qty=?,price=?,fx_currency=?,fx_amount=?,fx_auto=?,currency=?,not_duplicate=0 WHERE id=?",
         (d["date"], _f(d.get("native_amount")), _f(d.get("native_balance")), d.get("description"),
-         d.get("subcategory") or None, _f(d.get("in_budget")), _f(d.get("qty")), _f(d.get("price")), fx_cur, fx_amt, fx_auto, tid))
+         d.get("subcategory") or None, _f(d.get("in_budget")), _f(d.get("qty")), _f(d.get("price")), fx_cur, fx_amt, fx_auto, currency, tid))
     calc.recompute_account(con, row["account"])
     con.commit()
     return True
@@ -150,7 +166,8 @@ def delete_deposit(con, did):
 
 
 def create_account(con, d):
-    mode = d.get("mode") or ("flow" if d.get("type") in (None, "", "Courant") else "snapshot")
+    default = "flow" if d.get("type") in (None, "", "Courant") else "snapshot"
+    mode = "multi" if d.get("multi") else d.get("mode") or default
     con.execute(
         "INSERT INTO accounts(id,number,bank,availability,status,currency,type,in_budget,tax,website,mode)"
         " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -173,8 +190,14 @@ def delete_account(con: sqlite3.Connection, acc: str) -> dict:
 
 
 def set_status(con: sqlite3.Connection, acc: str, status: str) -> None:
-    """Opens or closes an account. An account can only be closed when its balance is zero (ValueError otherwise)."""
+    """Opens or closes an account. An account can only be closed when its balance is zero, in each of its currencies for a
+    multi-currency one (ValueError otherwise)."""
     if status == "Closed":
+        multi = con.execute("SELECT 1 FROM accounts WHERE id=? AND mode='multi'", (acc,)).fetchone()
+        left = [b for b in calc.currency_balances(con, acc) if abs(b["balance"]) >= 0.005] if multi else []
+        if left:
+            balances = " ; ".join(f"{b['balance']:.2f} {b['currency']}" for b in left)
+            raise ValueError(f"Impossible de clôturer {acc} : ses soldes ne sont pas nuls ({balances})".replace(".", ","))
         last = con.execute("SELECT t.balance_main, t.native_balance, a.currency FROM transactions t JOIN accounts a ON a.id=t.account "
                            "WHERE t.account=? AND t.date<=? ORDER BY t.date DESC, t.id DESC LIMIT 1", (acc, calc.today_iso())).fetchone()
         if last and any(abs(v) >= 0.005 for v in (last["balance_main"] or 0, last["native_balance"] or 0)):

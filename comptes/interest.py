@@ -81,7 +81,9 @@ def key_interests(con: sqlite3.Connection, account: str, now: dt.datetime | None
     """Return the gross rates of RATE_KEYS (None where not applicable).
     With native=True the rates are computed on the amounts in the currency of the account (no exchange rate effect)."""
     # shares accounts have no stored native balance: it is quantity x price
-    amount_col, balance_col = ("native_amount", "COALESCE(native_balance, qty*price)") if native else ("amount_main", "balance_main")
+    # (account_balance: the multi-currency accounts, whose native_balance is the one of a single currency)
+    native_columns = ("native_amount", "COALESCE(account_balance, native_balance, qty*price)")
+    amount_col, balance_col = native_columns if native else ("amount_main", "balance_main")
     now = now or dt.datetime.now()
     a = con.execute("SELECT a.tax, t.interest_period FROM accounts a LEFT JOIN account_types t ON t.name=a.type "
                     "WHERE a.id=?", (account,)).fetchone()

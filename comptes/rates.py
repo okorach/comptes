@@ -7,6 +7,7 @@ Rates are units of currency per EUR, like the ones of the `fx_rates` table.
 import datetime as dt
 import json
 import os
+import re
 import sqlite3
 import threading
 import urllib.error
@@ -26,6 +27,7 @@ USAGE_QUERIES = (
     "SELECT a.currency, t.date FROM transactions t JOIN accounts a ON a.id=t.account",
     "SELECT a.currency, d.date FROM deposits d JOIN accounts a ON a.id=d.account",
     "SELECT fx_currency, date FROM transactions WHERE fx_currency IS NOT NULL",
+    "SELECT currency, date FROM transactions WHERE currency IS NOT NULL",   # multi-currency accounts
 )
 
 
@@ -121,6 +123,49 @@ def refresh(con: sqlite3.Connection, today: dt.date | None = None, fetch: Callab
         ops.recompute_everything(con)
     con.commit()
     return result
+
+
+def ensure(con: sqlite3.Connection, wanted: dict[str, str], today: dt.date | None = None,
+           fetch: Callable[[str, dt.date, dt.date], dict[str, float]] | None = None) -> int:
+    """Rates for currencies about to be used from a date ({currency: date}): retrieved for those that have none at that date.
+    What cannot be retrieved is left out (the use of a currency without any rate is then refused). Returns the number of rates added."""
+    if fetch is None and os.environ.get(DISABLE_ENV):
+        return 0
+    fetch = fetch or fetch_rates
+    today = today or dt.date.today()
+    added, outdated = 0, False
+    for cur, date in wanted.items():
+        week = monday(dt.date.fromisoformat(date[:10]))
+        end_of_week = (week + dt.timedelta(days=6)).isoformat()
+        if cur == "EUR" or con.execute("SELECT 1 FROM fx_rates WHERE currency=? AND date<=?", (cur, end_of_week)).fetchone():
+            continue
+        start = max(FIRST_DATE, min(week, monday(today)))
+        try:
+            series = fetch(cur, start, today)
+        except (RatesError, ValueError, KeyError, OSError):
+            continue
+        known = weeks_with_rate(con, cur)
+        rows = weekly_rates(series, set(missing_weeks(known, start, today)))
+        con.executemany("INSERT OR IGNORE INTO fx_rates VALUES(?,?,?)", [(cur, day, rate) for day, rate in rows.items()])
+        added += len(rows)
+        outdated = outdated or bool(known and rows)   # older data used the first rate known so far
+    if outdated:
+        ops.recompute_everything(con)
+    con.commit()
+    return added
+
+
+def ensure_for(con: sqlite3.Connection, account: str, entries: list[dict]) -> int:
+    """`ensure` for transactions ({date, currency}) about to be written in an account, when it is a multi-currency one"""
+    a = con.execute("SELECT mode,currency FROM accounts WHERE id=?", (account,)).fetchone()
+    if not a or a["mode"] != "multi":
+        return 0
+    wanted: dict[str, str] = {}
+    for e in entries:
+        cur, date = (e.get("currency") or a["currency"]).strip().upper(), e.get("date")
+        if re.fullmatch("[A-Z]{3}", cur) and date and date < wanted.get(cur, "9999"):
+            wanted[cur] = date
+    return ensure(con, wanted)
 
 
 def describe(result: dict) -> str:

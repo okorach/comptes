@@ -52,6 +52,55 @@ class YuhTest(unittest.TestCase):
                          ["Transfert de ACME", "Gym (including fee of 1.5 CHF)", 'Le "Pub"'])   # quotes inside a text stay
 
 
+class AccentsTest(unittest.TestCase):
+    def test_accents_encoded_twice_are_repaired(self):
+        for text in ("René", "HÉLÈNE à\xa0: Zoë", "Prix 5 € – l’été", "Ça va"):
+            for wrong in ("latin-1", "cp1252"):
+                try:
+                    broken = text.encode("utf-8").decode(wrong)
+                except UnicodeDecodeError:
+                    continue
+                self.assertEqual(bi.fix_accents(broken), text, (text, wrong))
+
+    def test_a_correct_text_is_left_as_it_is(self):
+        for text in ("René à Genève", "SÃO PAULO", "Château Â", "10 € ©", ""):
+            self.assertEqual(bi.fix_accents(text), text)
+
+    def test_the_import_repairs_the_accents_of_the_file(self):
+        text = "Type,Product,Started,Completed,Description,Amount,Fee,Currency,State,Balance\nVirement,x,2024-01-02 10:00:00,,À : Valérie,-5,0,CHF,TERMINÉ,1\n"
+        broken = text.encode("utf-8").decode("latin-1").encode("utf-8")
+        parsed = bi.parse("Revolut", {"currency": "CHF"}, "a.csv", broken, [])
+        self.assertEqual([p["description"] for p in parsed], ["Virement À : Valérie"])
+
+
+class MultiCurrencyImportTest(unittest.TestCase):
+    REVOLUT = ("Type,Product,Started,Completed,Description,Amount,Fee,Currency,State,Balance\n"
+               "Top-up,x,2024-01-02 10:00:00,,Card,100,0,EUR,TERMINÉ,100\n"
+               "Exchange,x,2024-01-03 10:00:00,,To CHF,-50,1,EUR,TERMINÉ,49\n"
+               "Exchange,x,2024-01-03 10:00:00,,To CHF,47,0,CHF,TERMINÉ,47\n"
+               "Payment,x,2024-01-04 10:00:00,,Taxi,-9,0,CHF,RENVOYÉ,\n")
+
+    def parse(self, bank, account, text):
+        return bi.parse(bank, account, "a.csv", text.encode(), [])
+
+    def test_a_multi_currency_account_takes_all_the_currencies_of_a_revolut_statement(self):
+        parsed = self.parse("Revolut", {"currency": "CHF", "mode": "multi"}, self.REVOLUT)
+        self.assertEqual([(p["currency"], p["amount"]) for p in parsed], [("EUR", 100.0), ("EUR", -51.0), ("CHF", 47.0), ("CHF", 0.0)])
+
+    def test_an_account_in_one_currency_only_takes_its_own(self):
+        parsed = self.parse("Revolut", {"currency": "CHF", "mode": "flow"}, self.REVOLUT)
+        self.assertEqual([p["amount"] for p in parsed], [47.0, 0.0])
+        self.assertNotIn("currency", parsed[0])
+
+    def test_a_yuh_exchange_gives_both_sides_to_a_multi_currency_account(self):
+        text = ("DATE;ACTIVITY TYPE;ACTIVITY NAME;DEBIT;DEBIT CURRENCY;CREDIT;CREDIT CURRENCY;CARD NUMBER;LOCALITY;RECIPIENT;SENDER;FEES/COMMISSION\n"
+                "19/10/2026;BANK_AUTO_ORDER_EXECUTED;Change;-100.00;CHF;105.00;EUR;;;;;1\n")
+        both = self.parse("Yuh", {"currency": "CHF", "mode": "multi"}, text)
+        self.assertEqual([(p["currency"], p["amount"], p["description"]) for p in both],
+                         [("CHF", -100.0, "Change (including fee of 1.0 CHF)"), ("EUR", 105.0, "Change")])
+        self.assertEqual([p["amount"] for p in self.parse("Yuh", {"currency": "EUR"}, text)], [105.0])
+
+
 class DuplicateTest(unittest.TestCase):
     def setUp(self):
         self.con, self.path = make_db()
