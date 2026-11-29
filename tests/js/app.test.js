@@ -1215,9 +1215,19 @@ test('the spending page shows the category x period matrix, escaped, with the am
   await settle();
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
-  assert.match(html, /<tr><th>Période<\/th><th class="n d">A&lt;b&gt;<\/th><\/tr>/);                  // categories across
-  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/36\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
+  assert.match(html, /<tr><th>Période<\/th><th class="n total-col"[^>]*>Total<\/th><th class="n d">A&lt;b&gt;<\/th><\/tr>/);                  // categories across
+  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n total-col"><\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n total-col">1 235 €<\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/36\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
   assert.doesNotMatch(html, /A<b>/);
+});
+
+test('the total of a period of the matrix adds up the categories, without « Zero », and is the first column after the period', async () => {
+  const report = {categories: [], series: [{period: '2024-01', spread: 1, raw: 1, avg12: 1}], excluded: [], all_categories: [],
+    matrix: {Divers: {'2024-01': 10.4}, Zero: {'2024-01': -500}, Loisirs: {'2024-01': 20.4}, Etudes: {'2023-12': 7}}};
+  const {ctx, els, get} = load(async url => ({json: async () => (url.includes('spending') ? report : url.includes('meta') ? {categories: [], master_currency: 'EUR'} : [])}));
+  await settle();
+  await ctx.spending();
+  assert.match(plain(els['#main'].innerHTML), /<tr><td class="d">2024-01<\/td><td class="n total-col">31 €<\/td>/);   // 10.4 + 20.4, then rounded
+  assert.equal(get('periodTotal')({Zero: {'2024-01': 5}}, '2024-01'), null);
 });
 
 test('the import preview lists the new entries (200 at most), escaped', async () => {
@@ -1288,7 +1298,7 @@ test('the period x category table has its own grouping select (month, quarter, y
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /<option value="year" selected>Année/);
-  assert.match(html, /<th>Période<\/th><th class="n d">A<\/th><\/tr>\s*<tr><td class="d">2024<\/td><td class="n"><a [^>]*>100 €<\/a><\/td>/);   // the matrix by year
+  assert.match(html, /<th>Période<\/th><th class="n total-col"[^>]*>Total<\/th><th class="n d">A<\/th><\/tr>\s*<tr><td class="d">2024<\/td><td class="n total-col">100 €<\/td><td class="n"><a [^>]*>100 €<\/a><\/td>/);   // the matrix by year
   assert.match(html, /<td>2024-01<\/td>/);                                    // the rest of the page still by month
 });
 
