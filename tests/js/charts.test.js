@@ -96,6 +96,16 @@ test('chartRange narrows the chart to the selected window and rescales the axis'
   assert.equal(els[`#chart-to-${id}`].value, 3);
 });
 
+test('drawChart can show a window of the points at first, and tells when the sliders move it', () => {
+  const {ctx, els} = load();
+  const seen = [];
+  const html = ctx.drawChart(['a', 'b', 'c', 'd'], [{color: 'red', type: 'line', values: [1, 2, 3, 4]}], {from: 2, to: 3, onRange: (from, to) => seen.push([from, to])});
+  assert.match(html, /id="chart-from-1" min="0" max="3" step="1" value="2"/);
+  assert.match(html, />c → d</);
+  ctx.chartRange(1, 'from', '0');
+  assert.deepEqual(seen, [[0, 3]]);
+});
+
 test('chartRange keeps at least two points in the window', () => {
   const {ctx: c, els} = load();
   const id = Number(c.drawChart(['a', 'b', 'c', 'd'], [{name: 's', color: '#000', type: 'bar', values: [1, 2, 3, 4]}]).match(/id="chart-(\d+)"/)[1]);
