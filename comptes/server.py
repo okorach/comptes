@@ -99,6 +99,8 @@ class Handler(BaseHTTPRequestHandler):
             rep = budget.report(con, q.get("group", "month"), int(q.get("months", 36)), ex)
             rep["all_categories"] = budget.all_categories(con)
             return rep
+        if path == "spending/transactions":
+            return budget.details(con, q.get("group", "month"), q["period"], q["category"], int(q.get("months", 36)))
         if path == "interests":
             interest.recalc_outdated(con)   # the page is always up to date: what was not computed today is computed now
             rows = con.execute(

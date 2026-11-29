@@ -20,12 +20,12 @@ def _add_months(y, m, k):
 
 
 def spread_rows(con, until=None):
-    """Yield (date_iso, account, category, subcategory, spread_amount, raw_amount, description)."""
+    """Yield (date_iso, account, category, subcategory, spread_amount, raw_amount, description, transaction id)."""
     until = until or dt.date.today().isoformat()
     cats = {r[0]: r[1] for r in con.execute("SELECT subcategory,category FROM categories")}
-    q = ("SELECT t.date,t.account,COALESCE(NULLIF(a.default_category,''),t.subcategory),t.amount_main,t.in_budget,t.description FROM transactions t "
+    q = ("SELECT t.date,t.account,COALESCE(NULLIF(a.default_category,''),t.subcategory),t.amount_main,t.in_budget,t.description,t.id FROM transactions t "
          "JOIN accounts a ON a.id=t.account WHERE a.in_budget=1")
-    for d, acc, sub, amt, b, desc in con.execute(q):
+    for d, acc, sub, amt, b, desc, tid in con.execute(q):
         if amt is None or (b is not None and b == 0):
             continue
         cat = cats.get(sub, "(sans catégorie)") if sub else "(sans catégorie)"
@@ -39,10 +39,10 @@ def spread_rows(con, until=None):
                     yy, mm = _add_months(y, m, k)
                     dk = f"{yy:04d}-{mm:02d}-01"
                 if dk <= until:
-                    yield dk, acc, cat, sub, -amt / n, (-amt if k == 0 else 0.0), desc
+                    yield dk, acc, cat, sub, -amt / n, (-amt if k == 0 else 0.0), desc, tid
         else:
             if d <= until:
-                yield d, acc, cat, sub, -amt, -amt, desc
+                yield d, acc, cat, sub, -amt, -amt, desc, tid
 
 
 def _period(d, group):
@@ -53,13 +53,18 @@ def _period(d, group):
     return d[:7]
 
 
+def _start(today, months):
+    """First day of the window of the last `months` months (the current one included)"""
+    y, m = _add_months(today.year, today.month, -(months - 1))
+    return f"{y:04d}-{m:02d}-01"
+
+
 def report(con, group="month", months=36, exclude=DEFAULT_EXCLUDE, today=None):
     today = today or dt.date.today()
-    y, m = _add_months(today.year, today.month, -(months - 1))
-    start = f"{y:04d}-{m:02d}-01"
+    start = _start(today, months)
     spread = defaultdict(float); raw = defaultdict(float)
     cat_tot = defaultdict(float); matrix = defaultdict(lambda: defaultdict(float))
-    for d, _acc, cat, _sub, s, r, _desc in spread_rows(con, today.isoformat()):
+    for d, _acc, cat, _sub, s, r, _desc, _tid in spread_rows(con, today.isoformat()):
         if cat in exclude or d < start:
             continue
         p = _period(d, group)
@@ -80,6 +85,23 @@ def report(con, group="month", months=36, exclude=DEFAULT_EXCLUDE, today=None):
     return {"group": group, "series": series, "categories": cats,
             "matrix": {c: {p: round(v, 2) for p, v in row.items()} for c, row in matrix.items()},
             "excluded": list(exclude)}
+
+
+def details(con, group, period, category, months=36, today=None):
+    """The transactions behind one amount of the matrix of the report (a period and a general category), the latest first.
+    `counted` is what each one adds to that amount: less than its own amount when it is spread over several months;
+    `fixed_category` tells that the account has a default category, which replaces the one of the transaction."""
+    today = today or dt.date.today()
+    start = _start(today, months)
+    counted = defaultdict(float)
+    for d, _acc, cat, _sub, s, _r, _desc, tid in spread_rows(con, today.isoformat()):
+        if cat == category and d >= start and _period(d, group) == period:
+            counted[tid] += s
+    q = ("SELECT t.id,t.date,t.account,t.description,t.subcategory,t.in_budget,t.amount_main,"
+         "NULLIF(a.default_category,'') AS fixed_category FROM transactions t JOIN accounts a ON a.id=t.account WHERE t.id=?")
+    rows = [{**dict(con.execute(q, (tid,)).fetchone()), "counted": round(v, 2)} for tid, v in counted.items()]
+    rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    return {"transactions": rows, "total": round(sum(counted.values()), 2)}
 
 
 def all_categories(con):

@@ -48,7 +48,7 @@ async function route(){
   NETWORTH_TALL = false;
   try {
     await meta();
-    if (name === 'spending') await spending();
+    if (name === 'spending') await (rest.length ? spendingDetail(...rest.map(decodeURIComponent)) : spending());   // #/spending/<group>/<period>/<months>/<category>: the transactions
     else if (name === 'interests') await interests();
     else if (name === 'admin') await admin();
     else if (name === 'search') await searchPage();
@@ -150,10 +150,15 @@ async function spending(){
   const chips = r.all_categories.concat(r.all_categories.includes('(sans catégorie)') ? [] : ['(sans catégorie)']).map(c =>
     `<label><input type="checkbox" ${r.excluded.includes(c) ? '' : 'checked'} onchange="toggleCat('${jsq(c)}',this.checked)"> <span class="d">${esc(c)}</span></label>`).join('');
   const avgCell = x => SP.group === 'month' ? `<td class="n">${num(x.avg12)}</td>` : '';  // 12-month average: monthly view only
-  const matrixCell = v => '<td class="n">' + num(v, sym(MASTER), 0) + '</td>';
+  // an amount leads to its transactions
+  const detailLink = (p, c) => '#/spending/' + [SP.matrixGroup, p, SP.months, c].map(enc).join('/');
+  const matrixCell = (p, c) => {
+    const v = mr.matrix[c][p];
+    return '<td class="n">' + (v == null ? '' : '<a class="drill" href="' + esc(detailLink(p, c)) + '" title="Voir les écritures">' + num(v, sym(MASTER), 0) + '</a>') + '</td>';
+  };
   const cats = Object.keys(mr.matrix).sort((a, b) => (r.categories.findIndex(x => x.category === a)) - (r.categories.findIndex(x => x.category === b)));
   // one row per period (the latest first), one column per category
-  const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + cats.map(c => matrixCell(mr.matrix[c][p])).join('') + '</tr>';
+  const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
   $('#main').innerHTML = `<h2>Dépenses</h2>
   <div class="row"><label>Regroupement<select onchange="SP.group=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.group === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
   <label>Période<select onchange="SP.months=+this.value;spending()">${[[12, '12 mois'], [24, '24 mois'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans'], [600, 'Tout']].map(([v, l]) => `<option value="${v}" ${SP.months === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
@@ -173,6 +178,52 @@ function toggleCat(c, included){
   if (!SP.exclude.length) SP.exclude = [''];
   void spending();
 }
+
+/* The transactions behind an amount of the matrix; their category can be changed in the table.
+   A line whose new category is in another general category stays shown, marked as moved, until the page is left */
+async function spendingDetail(group, period, months, category){
+  const q = 'spending/transactions?group=' + enc(group) + '&period=' + enc(period) + '&months=' + (Number(months) || 36) + '&category=' + enc(category);
+  const [r, m] = await Promise.all([api(q), meta()]);
+  const rows = r.transactions, general = new Map(m.categories.map(c => [c.subcategory, c.category]));
+  const names = [...new Set([...general.keys(), ...rows.map(t => t.subcategory)].filter(Boolean))].toSorted(tableCompare);
+  const generalOf = t => general.get(t.fixed_category || t.subcategory) || '(sans catégorie)';
+  const drawRow = t => detailRow(t, generalOf(t), category);
+  const summary = () => detailSummary(r.total, rows.filter(t => generalOf(t) !== category));
+  PICK = {rows, row: drawRow, names, changed: () => { $('#drill-total').innerHTML = summary(); }};
+  pickerClose();
+  $('#main').innerHTML = `<h2>Dépenses : <span class="d">${esc(category)}</span> · <span class="d">${esc(period)}</span></h2>
+  <div class="row"><button onclick="location.hash='#/spending'">← Retour aux dépenses</button></div>
+  <div id="drill-total">${summary()}</div>
+  <div class="mut" style="font-size:12px;margin:4px 0">« Compté » est la part de l'écriture dans la période (différente du montant quand elle est lissée sur plusieurs mois). Pour changer une catégorie, taper la nouvelle dans sa case puis Entrée.</div>
+  ${dataTable(DETAIL_COLUMNS, rows, drawRow, {noun: 'écritures', footer: detailFooter})}`;
+}
+/* What is left of the amount of the matrix, once the lines moved to another general category are taken out */
+function detailSummary(total, moved){
+  const left = total - moved.reduce((s, t) => s + t.counted, 0);
+  const text = 'Total : <b class="d">' + num(left) + '</b>';
+  if (!moved.length) return text;
+  const lines = moved.length > 1 ? ' écritures déplacées' : ' écriture déplacée';
+  return text + ' · ' + moved.length + lines + ' vers une autre catégorie générale';
+}
+const DETAIL_COLUMNS = [
+  {label: 'Date', filter: 'range', input: 'date', value: t => t.date}, {label: 'Compte', filter: 'checks', value: t => t.account},
+  {label: 'Description', filter: 'text', value: t => t.description}, {label: 'Montant', num: true, filter: 'range', value: t => t.amount_main},
+  {label: 'Compté', num: true, filter: false, value: t => t.counted}, {label: 'Catégorie', filter: 'checks', value: t => t.fixed_category || t.subcategory},
+];
+function detailRow(t, general, category){
+  const moved = general !== category;
+  // the default category of an account replaces the one of its transactions: nothing to change here
+  const field = t.fixed_category
+    ? '<span title="Catégorie par défaut du compte">' + esc(t.fixed_category) + ' <span class="mut">(compte)</span></span>'
+    : categoryInput(t);
+  const note = moved ? ' <small class="mut">→ ' + esc(general) + '</small>' : '';
+  const budget = t.in_budget ? ' <span class="mut">(' + esc(t.in_budget) + ')</span>' : '';
+  const link = '#/account/' + enc(t.account) + '/tx/' + Number(t.id);
+  return `<tr id="tx-${Number(t.id)}"${moved ? ' class="moved"' : ''}><td class="nw">${esc(t.date)}</td><td><a class="tx-link" href="${esc(link)}" title="Voir dans le compte">${esc(t.account)}</a></td><td>${esc(t.description)}${budget}</td>
+  <td class="n ${cls(t.amount_main)}">${num(t.amount_main)}</td><td class="n">${num(t.counted)}</td><td class="nw cat">${field}${note}</td></tr>`;
+}
+/* Total of what is counted for the lines shown (so, of the filtered ones) */
+const detailFooter = rows => '<tr class="total"><td class="s">Total</td><td></td><td></td><td></td><td class="n">' + num(rows.reduce((s, t) => s + t.counted, 0)) + '</td><td></td></tr>';
 
 /* ------------------------------------------------------------------ interests */
 async function interests(msg = ''){
@@ -278,10 +329,10 @@ const txColumns = (foreign, cur, hasFx, amounts = true, category = true) => [
   {label: 'Description', filter: 'text', value: t => t.description}, ...(category ? [{label: 'Catégorie', filter: 'checks', value: t => t.subcategory}] : []), {label: '', sort: false, filter: false, clearButton: true, value: () => null},
 ];
 /* ------------------------------------------------------------ category typed in the table */
-/* A transaction without a category gets it in its cell: a list of the categories narrows as the text is typed */
+/* The category typed in the cell of a table (a transaction without one, or one to change): a list of the categories narrows as the text is typed */
 let PICK = null;     // {rows, row, names}: the transactions shown, how one is drawn, and the categories
 let PICKER = null;   // {input, matches, on}: the list being shown, and the position of the highlighted category (-1: none)
-const categoryInput = t => '<input class="cat-inline" data-tid="' + Number(t.id) + '" size="14" placeholder="catégorie…" aria-label="Catégorie" autocomplete="off" spellcheck="false"'
+const categoryInput = t => '<input class="cat-inline" data-tid="' + Number(t.id) + '" value="' + esc(t.subcategory) + '" data-saved="' + esc(t.subcategory) + '" size="14" placeholder="catégorie…" aria-label="Catégorie" autocomplete="off" spellcheck="false"'
   + ' onfocus="pickerOpen(this)" onclick="pickerOpen(this)" oninput="pickerOpen(this)" onkeydown="pickerKey(event, this)" onblur="pickerLeave(this)">';
 /* The categories a text may mean (whatever the case and the accents): those that start with it, then those that contain it */
 function categoryMatches(text, names){
@@ -299,9 +350,15 @@ function resolveCategory(text, names){
   return matches.length === 1 ? matches[0] : null;
 }
 const pickerOption = (name, k, on) => '<button type="button" tabindex="-1" class="cat-opt' + (on ? ' on' : '') + '" aria-current="' + on + '" onclick="pickerChoose(' + k + ')">' + esc(name) + '</button>';
+/* The field still has the category of the transaction: nothing typed */
+const pickerUnchanged = input => !!input.dataset.saved && input.value === input.dataset.saved;
 function pickerOpen(input){
-  const matches = categoryMatches(input.value, PICK.names);
-  PICKER = {input, matches, on: input.value.trim() && matches.length ? 0 : -1};
+  // as long as nothing is typed over the current category, all of them are listed and it is selected, to be replaced
+  const unchanged = pickerUnchanged(input);
+  const matches = unchanged ? PICK.names : categoryMatches(input.value, PICK.names);
+  const first = input.value.trim() && matches.length ? 0 : -1;
+  PICKER = {input, matches, on: unchanged ? matches.indexOf(input.value) : first};
+  if (unchanged) input.select?.();
   input.classList.toggle('invalid', false);
   pickerDraw();
 }
@@ -325,39 +382,58 @@ function pickerClose(){
   PICKER = null;
   $('#cat-pop').hidden = true;
 }
+/* Moves the highlight in the list (opened again if it was closed), around its ends */
+function pickerMove(input, step){
+  if (!PICKER) pickerOpen(input);
+  const n = PICKER.matches.length;
+  if (n) PICKER.on = PICKER.on < 0 && step < 0 ? n - 1 : (PICKER.on + step + n) % n;
+  pickerDraw();
+}
+/* Gives up what was typed */
+function pickerReset(input){
+  input.value = input.dataset.saved || '';
+  input.classList.toggle('invalid', false);
+  pickerClose();
+}
+/* Text typed in the field and not saved yet */
+const pickerTyped = input => !!input.value.trim() && !pickerUnchanged(input);
+/* Enter takes the highlighted category; so does Tab, which keeps its usual role while nothing is typed */
+const pickerAccepts = (event, input) => event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && pickerTyped(input));
 function pickerKey(event, input){
   const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
   if (step) {
     event.preventDefault();
-    if (!PICKER) pickerOpen(input);
-    const n = PICKER.matches.length;
-    if (n) PICKER.on = PICKER.on < 0 && step < 0 ? n - 1 : (PICKER.on + step + n) % n;
-    pickerDraw();
+    pickerMove(input, step);
   } else if (event.key === 'Escape') {
-    input.value = '';
-    pickerClose();
-  } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && input.value.trim())) {
+    pickerReset(input);
+  } else if (pickerAccepts(event, input)) {
     event.preventDefault();
     const name = PICKER?.matches[PICKER.on];
     if (name) void saveCategory(input, name, true);
-    else if (input.value.trim()) input.classList.toggle('invalid', true);
+    else if (pickerTyped(input)) input.classList.toggle('invalid', true);
   }
 }
 /* Leaving the field: the category is saved when the text means one without doubt */
 function pickerLeave(input){
   pickerClose();
+  if (pickerUnchanged(input)) return;
   const name = resolveCategory(input.value, PICK.names);
   if (name) void saveCategory(input, name, false);
   else if (input.value.trim()) input.classList.toggle('invalid', true);
+  else input.value = input.dataset.saved || '';   // emptied: a category is not removed here
 }
 const pickerChoose = k => saveCategory(PICKER.input, PICKER.matches[k], true);
 /* Saves the category of the transaction of a field and redraws its line only (filters, sort and scroll stay);
    goOn: then go to the next transaction without a category (after the last one, back to the first that is left) */
 async function saveCategory(input, name, goOn){
   if (input.dataset.saving) return;
-  input.dataset.saving = '1';
   input.value = name;
   pickerClose();
+  if (name === input.dataset.saved) {   // the category it already has: nothing to save
+    if (goOn) focusNextCategory(input);
+    return;
+  }
+  input.dataset.saving = '1';
   const pick = PICK, tid = Number(input.dataset.tid);
   try {
     await api('transaction/' + tid + '/category', 'POST', {subcategory: name});
@@ -366,16 +442,20 @@ async function saveCategory(input, name, goOn){
     await errorDialog(e.message);
     return;
   }
+  input.dataset.saved = name;
   const t = pick.rows.find(r => r.id === tid);
   t.subcategory = name;
   if (EDIT === tid) { EDIT_SUB = name; if ($('#f_sub')) $('#f_sub').value = name; }   // the transaction is also in the form
   tableAddValue(pick.rows, 'Catégorie', name);
-  if (goOn) {
-    const fields = [...document.querySelectorAll('input.cat-inline')], at = fields.indexOf(input);
-    [...fields.slice(at + 1), ...fields.slice(0, Math.max(at, 0))][0]?.focus();
-  }
+  if (goOn) focusNextCategory(input);
   const line = $('#tx-' + tid);
   if (line) line.outerHTML = pick.row(t);
+  pick.changed?.();
+}
+/* The field of the next line (after the last one, back to the first) */
+function focusNextCategory(input){
+  const fields = [...document.querySelectorAll('input.cat-inline')], at = fields.indexOf(input);
+  [...fields.slice(at + 1), ...fields.slice(0, Math.max(at, 0))][0]?.focus();
 }
 window.addEventListener('scroll', pickerPlace, true);
 window.addEventListener('hashchange', () => { if (PICKER) pickerClose(); });

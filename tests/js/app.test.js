@@ -1216,7 +1216,7 @@ test('the spending page shows the category x period matrix, escaped, with the am
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /<tr><th>Période<\/th><th class="n d">A&lt;b&gt;<\/th><\/tr>/);                  // categories across
-  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n">1 235 €<\/td><\/tr>/);   // periods down, latest first
+  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/36\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
   assert.doesNotMatch(html, /A<b>/);
 });
 
@@ -1288,7 +1288,7 @@ test('the period x category table has its own grouping select (month, quarter, y
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /<option value="year" selected>Année/);
-  assert.match(html, /<th>Période<\/th><th class="n d">A<\/th><\/tr>\s*<tr><td class="d">2024<\/td><td class="n">100 €<\/td>/);   // the matrix by year
+  assert.match(html, /<th>Période<\/th><th class="n d">A<\/th><\/tr>\s*<tr><td class="d">2024<\/td><td class="n"><a [^>]*>100 €<\/a><\/td>/);   // the matrix by year
   assert.match(html, /<td>2024-01<\/td>/);                                    // the rest of the page still by month
 });
 
@@ -1508,7 +1508,7 @@ test('the arrows move in the list, Escape empties the field', async () => {
   ctx.pickerKey(key('Enter'), input);
   await tick();
   assert.match(calls[0], /"Santé"/);
-  const other = {value: 'abc', classList: {toggle() {}}};
+  const other = {value: 'abc', dataset: {}, classList: {toggle() {}}};
   ctx.pickerKey(key('Escape'), other);
   assert.equal(other.value, '');
 });
@@ -1538,3 +1538,78 @@ test('a category the server refuses is told, and the transaction keeps none', as
   assert.equal(input.dataset.saving, undefined);
 });
 
+
+/* ---------------------------------------------------------------- transactions behind an amount of the spending matrix */
+async function detailPage(calls = []) {
+  const txs = [
+    {id: 1, date: '2024-01-20', account: 'Courant', description: 'Coop<b>', subcategory: 'Courses', in_budget: null, amount_main: -100, counted: 100, fixed_category: null},
+    {id: 2, date: '2024-01-10', account: 'Carte', description: 'Migros', subcategory: 'Courses', in_budget: 2, amount_main: -80, counted: 40, fixed_category: null},
+    {id: 3, date: '2024-01-05', account: 'Cantine', description: 'Repas', subcategory: null, in_budget: null, amount_main: -10, counted: 10, fixed_category: 'Courses'}];
+  const categories = [{subcategory: 'Courses', category: 'Alimentation'}, {subcategory: 'Resto', category: 'Alimentation'}, {subcategory: 'Sport', category: 'Loisirs'}];
+  const urls = [];
+  const page = load(async (url, init) => {
+    if (init?.method === 'POST') calls.push(`${init.method} ${url} ${init.body}`);
+    else urls.push(url);
+    return {json: async () => (url.includes('spending/transactions') ? {transactions: txs, total: 150} : url.endsWith('/meta') ? {categories, master_currency: 'EUR'} : {ok: true})};
+  });
+  await settle();
+  await page.ctx.spendingDetail('month', '2024-01', '36', 'Alimentation');
+  const input = (id, value, saved) => ({value, dataset: {tid: String(id), saved}, classList: {toggle() {}}, select() { this.selected = true; }});
+  const key = name => ({key: name, shiftKey: false, prevented: false, preventDefault() { this.prevented = true; }});
+  return {...page, txs, urls, input, key};
+}
+
+test('an amount of the matrix leads to the page of its transactions', async () => {
+  const {ctx, els, urls} = await detailPage();
+  assert.ok(urls.includes('/api/spending/transactions?group=month&period=2024-01&months=36&category=Alimentation'));
+  const html = plain(els['#main'].innerHTML);
+  assert.match(html, /Dépenses : <span class="d">Alimentation<\/span> · <span class="d">2024-01<\/span>/);
+  assert.match(plain(html), /Total : <b class="d">150,00 €<\/b><\/div>/);
+  assert.match(html, /href="#\/account\/Courant\/tx\/1"/);
+  assert.match(html, /Coop&lt;b&gt;/);
+  assert.equal((html.match(/class="cat-inline"/g) || []).length, 2);   // not for the account that imposes its category
+  assert.match(html, /<input class="cat-inline" data-tid="1" value="Courses" data-saved="Courses"/);
+  assert.match(html, /title="Catégorie par défaut du compte">Courses/);
+  ctx.location.hash = '#/spending/month/2024-01/36/' + encodeURIComponent('(sans catégorie)');
+  urls.length = 0;
+  await ctx.route();
+  assert.ok(urls.some(u => u.endsWith('category=' + encodeURIComponent('(sans catégorie)'))));
+});
+
+test('a field that has a category lists them all until something is typed, and Enter on it saves nothing', async () => {
+  const calls = [];
+  const {ctx, els, input, key} = await detailPage(calls);
+  const field = input(1, 'Courses', 'Courses');
+  ctx.pickerOpen(field);
+  assert.equal(field.selected, true);
+  assert.deepEqual([...els['#cat-pop'].innerHTML.matchAll(/class="cat-opt[^>]*>([^<]*)</g)].map(x => x[1]), ['Courses', 'Resto', 'Sport']);
+  const tab = key('Tab');
+  ctx.pickerKey(tab, field);
+  assert.equal(tab.prevented, false);
+  ctx.pickerKey(key('Enter'), field);
+  ctx.pickerLeave(field);
+  field.value = '';
+  ctx.pickerLeave(field);
+  assert.equal(field.value, 'Courses');   // emptied: the category stays
+  await tick();
+  assert.deepEqual(calls, []);
+});
+
+test('changing a category updates the total when the transaction leaves the general category', async () => {
+  const calls = [];
+  const {ctx, els, txs, input, key} = await detailPage(calls);
+  const field = input(1, 'spo', 'Courses');
+  ctx.pickerOpen(field);
+  ctx.pickerKey(key('Enter'), field);
+  await tick();
+  assert.deepEqual(calls, ['POST /api/transaction/1/category {"subcategory":"Sport"}']);
+  assert.equal(txs[0].subcategory, 'Sport');
+  assert.match(plain(els['#drill-total'].innerHTML), /Total : <b class="d">50,00 €<\/b> · 1 écriture déplacée/);
+  assert.match(els['#tx-1'].outerHTML, /<tr id="tx-1" class="moved">[\s\S]*value="Sport"[\s\S]*→ Loisirs/);
+  const other = input(2, 'resto', 'Courses');   // same general category: still counted
+  ctx.pickerOpen(other);
+  ctx.pickerKey(key('Enter'), other);
+  await tick();
+  assert.match(plain(els['#drill-total'].innerHTML), /50,00 €<\/b> · 1 écriture déplacée/);
+  assert.doesNotMatch(els['#tx-2'].outerHTML, /moved/);
+});

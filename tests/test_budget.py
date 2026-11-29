@@ -52,6 +52,34 @@ class BudgetTest(unittest.TestCase):
         rep = budget.report(self.con, "year", 3, exclude=(), today=dt.date(2024, 3, 31))
         self.assertAlmostEqual(rep["series"][0]["spread"], 400.0 - 2000.0)
 
+    def test_details_of_an_amount_of_the_matrix(self):
+        today = dt.date(2024, 3, 31)
+        january = budget.details(self.con, "month", "2024-01", "Divers", 3, today=today)
+        self.assertEqual([(t["date"], t["amount_main"], t["counted"]) for t in january["transactions"]], [("2024-01-15", -300.0, 100.0)])
+        february = budget.details(self.con, "month", "2024-02", "Divers", 3, today=today)   # the part of a spread transaction
+        self.assertEqual([t["date"] for t in february["transactions"]], ["2024-01-15"])
+        quarter = budget.details(self.con, "quarter", "2024-T1", "Divers", 3, today=today)  # its parts are added up
+        self.assertEqual((len(quarter["transactions"]), quarter["total"]), (1, 300.0))
+
+    def test_details_add_up_to_the_amounts_of_the_matrix(self):
+        today = dt.date(2024, 3, 31)
+        ops.add_transaction(self.con, "Courant", {"date": "2024-02-03", "native_amount": "-12.5"})   # no category
+        for group in ("month", "quarter", "year"):
+            for months in (2, 3):   # 2 months: January is out of the window, not the parts spread after it
+                matrix = budget.report(self.con, group, months, exclude=(), today=today)["matrix"]
+                for category, amounts in matrix.items():
+                    for period, amount in amounts.items():
+                        found = budget.details(self.con, group, period, category, months, today=today)
+                        self.assertAlmostEqual(found["total"], amount, msg=(group, months, category, period))
+
+    def test_details_tell_when_the_account_imposes_its_category(self):
+        today = dt.date(2024, 3, 31)
+        plain = budget.details(self.con, "month", "2024-01", "Divers", 3, today=today)
+        self.assertIsNone(plain["transactions"][0]["fixed_category"])
+        ops.set_default_category(self.con, "Courant", "Loisirs")
+        fixed = budget.details(self.con, "month", "2024-01", "Divers", 3, today=today)
+        self.assertEqual({t["fixed_category"] for t in fixed["transactions"]}, {"Loisirs"})
+
     def test_categories(self):
         self.assertIn("Alimentation", budget.all_categories(self.con))
 
