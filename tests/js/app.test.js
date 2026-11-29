@@ -543,7 +543,7 @@ test('the blocks by category and by period of the spending page are collapsible,
   await settle();
   await ctx.spending();
   const html = els['#main'].innerHTML;
-  assert.match(html, /<details class="pane"[^>]*><summary><h3>Par catégorie générale<\/h3><\/summary><table>[\s\S]*<\/table><\/details>/);
+  assert.match(html, /<details class="pane"[^>]*><summary><h3>Par catégorie générale<\/h3><\/summary><table id="sp-category">[\s\S]*<\/table><\/details>/);
   assert.match(html, /<details class="pane"[^>]*><summary><h3>Par période<\/h3><\/summary><div class="scroll"[\s\S]*<\/table><\/div><\/details>/);
   assert.doesNotMatch(html, /<details[^>]* open/);
 });
@@ -1216,7 +1216,7 @@ test('the spending page shows the category x period matrix, escaped, with the am
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /<tr><th>Période<\/th><th class="n total-col"[^>]*>Total<\/th><th class="n d">A&lt;b&gt;<\/th><\/tr>/);                  // categories across
-  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n total-col"><\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n total-col">1 235 €<\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/36\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
+  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n total-col"><\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n total-col">1 235 €<\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
   assert.doesNotMatch(html, /A<b>/);
 });
 
@@ -1245,7 +1245,7 @@ test('the column « Zero » of the matrix has its own toggle: shown last even wh
   urls.length = 0;
   await ctx.spending();
   let html = plain(els['#main'].innerHTML);
-  assert.deepEqual(urls, ['/api/spending?group=month&months=36', '/api/spending?group=month&months=36&exclude=']);   // the chart without Zero, the matrix with it
+  assert.deepEqual(urls, ['/api/spending?group=month&months=600', '/api/spending?group=month&months=600&exclude=']);   // the chart without Zero, the matrix with it
   assert.match(html, /<input type="checkbox"  onchange="toggleCat\('Zero',this\.checked\)"/);   // its box in the page is not ticked
   assert.match(html, /<input type="checkbox" id="zeroColumn" checked /);
   assert.match(html, /<th class="n d">Divers<\/th><th class="n d">Zero<\/th><\/tr>/);
@@ -1598,7 +1598,7 @@ async function detailPage(calls = []) {
     return {json: async () => (url.includes('spending/transactions') ? {transactions: txs, total: 150} : url.endsWith('/meta') ? {categories, master_currency: 'EUR'} : {ok: true})};
   });
   await settle();
-  await page.ctx.spendingDetail('month', '2024-01', '36', 'Alimentation');
+  await page.ctx.spendingDetail('month', '2024-01', 'Alimentation');
   const input = (id, value, saved) => ({value, dataset: {tid: String(id), saved}, classList: {toggle() {}}, select() { this.selected = true; }});
   const key = name => ({key: name, shiftKey: false, prevented: false, preventDefault() { this.prevented = true; }});
   return {...page, txs, urls, input, key};
@@ -1606,7 +1606,7 @@ async function detailPage(calls = []) {
 
 test('an amount of the matrix leads to the page of its transactions', async () => {
   const {ctx, els, urls} = await detailPage();
-  assert.ok(urls.includes('/api/spending/transactions?group=month&period=2024-01&months=36&category=Alimentation'));
+  assert.ok(urls.includes('/api/spending/transactions?group=month&period=2024-01&months=600&category=Alimentation'));
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /Dépenses : <span class="d">Alimentation<\/span> · <span class="d">2024-01<\/span>/);
   assert.match(plain(html), /Total : <b class="d">150,00 €<\/b><\/div>/);
@@ -1615,7 +1615,7 @@ test('an amount of the matrix leads to the page of its transactions', async () =
   assert.equal((html.match(/class="cat-inline"/g) || []).length, 2);   // not for the account that imposes its category
   assert.match(html, /<input class="cat-inline" data-tid="1" value="Courses" data-saved="Courses"/);
   assert.match(html, /title="Catégorie par défaut du compte">Courses/);
-  ctx.location.hash = '#/spending/month/2024-01/36/' + encodeURIComponent('(sans catégorie)');
+  ctx.location.hash = '#/spending/month/2024-01/' + encodeURIComponent('(sans catégorie)');
   urls.length = 0;
   await ctx.route();
   assert.ok(urls.some(u => u.endsWith('category=' + encodeURIComponent('(sans catégorie)'))));
@@ -1657,4 +1657,61 @@ test('changing a category updates the total when the transaction leaves the gene
   await tick();
   assert.match(plain(els['#drill-total'].innerHTML), /50,00 €<\/b> · 1 écriture déplacée/);
   assert.doesNotMatch(els['#tx-2'].outerHTML, /moved/);
+});
+
+/* ---------------------------------------------------------------- the whole history of the spending, a window of it shown */
+const spendingMonths = (n, today = new Date()) => Array.from({length: n}, (_, k) => {
+  const d = new Date(today.getFullYear(), today.getMonth() - (n - 1 - k), 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+});
+async function historyPage() {
+  const months = spendingMonths(60), urls = [];
+  const matrix = {Courses: Object.fromEntries(months.map(m => [m, 10])), Ancien: {[months[0]]: 500}};
+  const report = {categories: [], excluded: [], all_categories: ['Ancien', 'Courses'], matrix,
+    series: months.map(m => ({period: m, spread: 10, raw: 10, avg12: 10}))};
+  const page = load(async url => { if (url.includes('spending')) urls.push(url); return {json: async () => (url.includes('spending') ? report : url.includes('meta') ? {categories: [], master_currency: 'EUR'} : [])}; });
+  await settle();
+  urls.length = 0;
+  await page.ctx.spending();
+  return {...page, months, urls};
+}
+
+test('the spending page asks the whole history and shows the last 3 years, the older ones being reached by the sliders', async () => {
+  const {els, months, urls} = await historyPage();
+  assert.equal(urls[0], '/api/spending?group=month&months=600');
+  const html = plain(els['#main'].innerHTML);
+  assert.match(html, /<input type="range" id="chart-from-\d+" min="0" max="59" step="1" value="24"/);
+  assert.ok(html.includes(`${months[24]} → ${months[59]}`));
+  assert.ok(html.includes(`<td class="d">${months[24]}</td>`));
+  assert.ok(!html.includes(`<td class="d">${months[23]}</td>`));
+  assert.doesNotMatch(html, /Ancien<\/th>/);                                        // nothing in the window: no column
+  assert.match(html, /<td>Courses<\/td><td class="n [a-z]*">360,00 €<\/td>/);                 // 36 months
+  assert.match(html, /<option value="36" selected>3 ans<\/option>/);
+});
+
+test('moving the sliders of the spending chart changes the period of the tables, and it is kept', async () => {
+  const {ctx, els, months, get} = await historyPage();
+  ctx.spendingRange(0, 1);
+  assert.equal(els['#sp-months'].value, 'custom');
+  assert.match(plain(els['#sp-matrix'].innerHTML), /Ancien<\/th>/);
+  assert.equal((els['#sp-matrix'].innerHTML.match(/<td class="d">/g) || []).length, 2);
+  assert.match(plain(els['#sp-category'].innerHTML), /<td>Ancien<\/td><td class="n [a-z]*">500,00 €<\/td>/);
+  assert.ok(els['#sp-period'].innerHTML.includes(months[1]) && !els['#sp-period'].innerHTML.includes(months[2]));
+  await ctx.spending();                                                             // drawn again: same period
+  assert.ok(els['#main'].innerHTML.includes(`${months[0]} → ${months[1]}`));
+  assert.match(els['#main'].innerHTML, /<option value="custom" hidden selected>/);
+  ctx.setSpendingMonths('12');
+  await settle();
+  assert.equal(get('SP').window, null);
+  assert.ok(els['#main'].innerHTML.includes(`${months[48]} → ${months[59]}`));
+});
+
+test('a window of months is found in the periods of any grouping', () => {
+  const {ctx, get} = load();
+  assert.deepEqual([...get('periodMonths')('2024-T2')], ['2024-04', '2024-06']);
+  assert.deepEqual([...get('periodMonths')('2024')], ['2024-01', '2024-12']);
+  const indices = (periods, from, to) => [...ctx.windowIndices(periods, {from, to})];
+  assert.deepEqual(indices(['2021', '2022', '2023', '2024'], '2022-06', '2023-02'), [1, 2]);
+  assert.deepEqual(indices(['2021', '2022', '2023'], '2023-05', '9999-12'), [1, 2]);   // two periods at least
+  assert.deepEqual(indices(['2023', '2024'], '2024-01', '9999-12'), [0, 1]);           // too few for sliders: all
 });

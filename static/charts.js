@@ -134,7 +134,7 @@ function chartControls(c, id){
   const slider = (which, label, value) =>
     `<input type="range" id="chart-${which}-${id}" min="0" max="${n - 1}" step="1" value="${value}" aria-label="${label}" oninput="chartRange(${id},'${which}',this.value)">`;
   const pct = v => (v / CHART_W * 100).toFixed(2);
-  return `<div class="chart-range" style="margin:0 ${pct(c.R)}% 0 ${pct(CHART_L)}%">${slider('from', 'Début', 0)}${slider('to', 'Fin', n - 1)}</div>`;
+  return `<div class="chart-range" style="margin:0 ${pct(c.R)}% 0 ${pct(CHART_L)}%">${slider('from', 'Début', c.from)}${slider('to', 'Fin', c.to)}</div>`;
 }
 
 function chartRange(id, which, value){
@@ -148,6 +148,7 @@ function chartRange(id, which, value){
   document.querySelector(`#chart-plot-${id}`).innerHTML = chartSvg(id);
   chartLeave(id);
   document.querySelector(`#chart-win-${id}`).textContent = chartWindowText(c);
+  c.opt.onRange?.(c.from, c.to);
 }
 
 /* Value with its unit: the one of the series (s.unit), else of the chart (opt.unit), € by default */
@@ -184,12 +185,13 @@ function chartLeave(id){
   document.querySelector(`#chart-hover-${id}`).innerHTML = '';
 }
 
-/* series: [{name, color, type:'line'|'bar', values:[...], axis?:'right' (secondary vertical axis), unit?}], labels: x labels */
+/* series: [{name, color, type:'line'|'bar', values:[...], axis?:'right' (secondary vertical axis), unit?}], labels: x labels
+   opt.from, opt.to: first and last point of the time window shown at first (all the points by default); opt.onRange(from, to): the sliders moved it */
 function drawChart(labels, series, opt = {}){
   const n = labels.length;
   if (!n || !series.some(s => s.values.some(v => v != null))) return '<div class="mut">Aucune donnée</div>';
   const twoAxes = series.some(chartRightSide) && series.some(s => !chartRightSide(s));
-  const id = ++chartSeq, c = {labels, series, from: 0, to: n - 1, height: opt.height || 280, R: twoAxes ? CHART_R2 : CHART_R, opt};
+  const id = ++chartSeq, c = {labels, series, from: opt.from ?? 0, to: opt.to ?? n - 1, height: opt.height || 280, R: twoAxes ? CHART_R2 : CHART_R, opt};
   charts.set(id, c);
   charts.delete(id - 50);  // the page only shows a few charts at a time: keep the registry bounded
   const leg = series.filter(s => s.name).map(s => `<span style="margin-right:12px"><span style="color:${s.color}">■</span> ${s.name}</span>`).join('');

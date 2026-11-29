@@ -48,7 +48,7 @@ async function route(){
   NETWORTH_TALL = false;
   try {
     await meta();
-    if (name === 'spending') await (rest.length ? spendingDetail(...rest.map(decodeURIComponent)) : spending());   // #/spending/<group>/<period>/<months>/<category>: the transactions
+    if (name === 'spending') await (rest.length ? spendingDetail(...rest.map(decodeURIComponent)) : spending());   // #/spending/<group>/<period>/<category>: the transactions
     else if (name === 'interests') await interests();
     else if (name === 'admin') await admin();
     else if (name === 'search') await searchPage();
@@ -129,7 +129,7 @@ function homeTotal(rows){
 const homeRow = a => `<tr class="click${a.status === 'Closed' ? ' closed' : ''}" onclick="location.hash='#/account/${enc(a.id)}'"><td title="${esc(availabilityText(a))}">${esc(a.id)}${staleBubble(a)}</td><td class="n ${a.status === 'Closed' ? '' : cls(a.balance_main)}">${num(a.balance_main)}</td><td class="fit">${esc(a.last_date ? a.last_date.slice(0, 10) : '–')}</td><td class="n mut">${a.currency === MASTER ? '' : num(a.balance_native, sym(a.currency))}</td><td>${esc(a.type)}</td><td>${esc(a.bank)}</td></tr>`;
 
 /* ------------------------------------------------------------------ spending */
-let SP = {group: 'month', matrixGroup: 'month', months: 36, exclude: null, zeroColumn: true};
+let SP = {group: 'month', matrixGroup: 'month', months: 36, window: null, exclude: null, zeroColumn: true};   // window: set by the sliders, instead of `months`
 /* The quarter or the year in progress is incomplete: an orange bullet is shown next to it (the month too) */
 function incompleteBubble(period, group, today = new Date()){
   const year = today.getFullYear();
@@ -147,44 +147,115 @@ function periodTotal(matrix, period){
   return amounts.length ? amounts.reduce((s, v) => s + v, 0) : null;
 }
 const GROUPINGS = [['month', 'Mois'], ['quarter', 'Trimestre'], ['year', 'Année']];
+const groupOptions = selected => GROUPINGS.map(([v, l]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${l}</option>`).join('');
+/* The whole history is asked (50 years): what the page shows of it is a time window, moved by the sliders of the chart */
+const HISTORY = 600;
+const LATEST = '9999-12';   // the end of a window that follows the current month
+/* First and last month ("YYYY-MM") of a period: a month, a quarter ("YYYY-Tn") or a year */
+function periodMonths(period){
+  if (period.length === 4) return [period + '-01', period + '-12'];
+  const [year, quarter] = period.split('-T');
+  if (!quarter) return [period, period];
+  const month = n => year + '-' + String(n).padStart(2, '0');
+  return [month(3 * quarter - 2), month(3 * quarter)];
+}
+const inWindow = (period, w) => { const [first, last] = periodMonths(period); return last >= w.from && first <= w.to; };
+/* The window asked: the one of the sliders, else the last SP.months months */
+const spendingWindow = (today = new Date()) => SP.window ?? {from: isoDay(new Date(today.getFullYear(), today.getMonth() - SP.months + 1, 1)).slice(0, 7), to: LATEST};
+/* First and last of the periods of the chart in a window: two of them at least (the sliders need it); all when there are too few for sliders */
+function windowIndices(periods, w){
+  const n = periods.length;
+  if (n < 3) return [0, n - 1];
+  const found = periods.findIndex(p => inWindow(p, w));
+  const from = Math.max(0, Math.min(found < 0 ? n - 2 : found, n - 2));
+  return [from, Math.max(from + 1, periods.findLastIndex(p => inWindow(p, w)))];
+}
+/* Total and share of each general category over some periods, the largest first */
+function categoryTotals(matrix, periods){
+  const rows = Object.entries(matrix).filter(([, row]) => periods.some(p => row[p] != null))
+    .map(([category, row]) => ({category, total: periods.reduce((s, p) => s + (row[p] ?? 0), 0)}));
+  const total = rows.reduce((s, c) => s + c.total, 0) || 1;
+  return rows.map(c => ({...c, pct: c.total / total})).sort((a, b) => b.total - a.total);
+}
+let SPENDING = null;   // {r, mr}: the reports of the page (whole history), for its chart and, with the grouping of the matrix, for its matrix
+function categoryTable(categories){
+  const row = c => `<tr><td>${esc(c.category)}</td><td class="n ${cls(-c.total)}">${num(c.total)}</td><td class="n">${pct(c.pct)}</td></tr>`;
+  return '<tr><th>Catégorie générale</th><th class="n">Total</th><th class="n">%</th></tr>' + categories.map(row).join('');
+}
+function periodTable(series){
+  const monthly = SP.group === 'month';   // 12-month average: monthly view only
+  const avgCell = x => monthly ? `<td class="n">${num(x.avg12)}</td>` : '';
+  const row = x => `<tr><td>${x.period}${incompleteBubble(x.period, SP.group)}</td><td class="n">${num(x.spread)}</td><td class="n">${num(x.raw)}</td>${avgCell(x)}</tr>`;
+  const head = '<tr><th>Période</th><th class="n">Lissées</th><th class="n">Brutes</th>' + (monthly ? '<th class="n">Moy. 12 mois</th>' : '') + '</tr>';
+  return head + series.toReversed().map(row).join('');
+}
+/* One row per period (the latest first), one column per general category */
+function matrixTable(matrix, periods, categories){
+  // an amount leads to its transactions
+  const detailLink = (p, c) => '#/spending/' + [SP.matrixGroup, p, c].map(enc).join('/');
+  const matrixCell = (p, c) => {
+    const v = matrix[c][p];
+    return '<td class="n">' + (v == null ? '' : '<a class="drill" href="' + esc(detailLink(p, c)) + '" title="Voir les écritures">' + num(v, sym(MASTER), 0) + '</a>') + '</td>';
+  };
+  // the columns that have an amount in these periods, in the order of the totals of the page, « Zero » last
+  const rank = c => c === NOT_IN_TOTAL ? Infinity : categories.findIndex(x => x.category === c);
+  const cats = Object.keys(matrix).filter(c => periods.some(p => matrix[c][p] != null)).sort((a, b) => rank(a) - rank(b));
+  const totalCell = p => '<td class="n total-col">' + num(periodTotal(matrix, p), sym(MASTER), 0) + '</td>';
+  const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + totalCell(p) + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
+  const columns = cats.map(c => `<th class="n d">${esc(c)}</th>`).join('');
+  const head = `<tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${columns}</tr>`;
+  return head + periods.toReversed().map(matrixRow).join('');
+}
+/* The three tables of the page, for the periods of the chart from `from` to `to` */
+function spendingTables(from, to){
+  const {r, mr} = SPENDING, series = r.series.slice(from, to + 1);
+  if (!series.length) return {category: categoryTable([]), period: periodTable([]), matrix: matrixTable({}, [], [])};
+  const w = {from: periodMonths(series[0].period)[0], to: periodMonths(series.at(-1).period)[1]};
+  const categories = categoryTotals(r.matrix, series.map(x => x.period));
+  const periods = mr.series.map(x => x.period).filter(p => inWindow(p, w));
+  return {category: categoryTable(categories), period: periodTable(series), matrix: matrixTable(mr.matrix, periods, categories)};
+}
+/* The sliders of the chart moved: the tables follow, the chart redraws itself */
+function spendingRange(from, to){
+  const {series} = SPENDING.r;
+  SP.window = {from: periodMonths(series[from].period)[0], to: to === series.length - 1 ? LATEST : periodMonths(series[to].period)[1]};
+  $('#sp-months').value = 'custom';
+  for (const [name, html] of Object.entries(spendingTables(from, to))) $('#sp-' + name).innerHTML = html;
+}
+function setSpendingMonths(months){
+  SP.months = Number(months);
+  SP.window = null;
+  void spending();
+}
 async function spending(){
   await meta();
-  const q = `spending?group=${SP.group}&months=${SP.months}` + (SP.exclude ? `&exclude=${enc(SP.exclude.join(','))}` : '');
+  const q = `spending?group=${SP.group}&months=${HISTORY}` + (SP.exclude ? `&exclude=${enc(SP.exclude.join(','))}` : '');
   const r = await api(q);
   SP.exclude = r.excluded;
   const s = r.series;
   // the matrix has its own grouping and column « Zero »: asked again only when it differs from the page
   const left = matrixExclude(r.excluded, SP.zeroColumn);
   const same = SP.matrixGroup === SP.group && left.length === r.excluded.length && left.every(c => r.excluded.includes(c));
-  const mr = same ? r : await api(`spending?group=${SP.matrixGroup}&months=${SP.months}&exclude=${enc(left.join(','))}`);
-  const periods = mr.series.map(x => x.period);
+  const mr = same ? r : await api(`spending?group=${SP.matrixGroup}&months=${HISTORY}&exclude=${enc(left.join(','))}`);
+  SPENDING = {r, mr};
+  const periods = s.map(x => x.period);
+  const [from, to] = windowIndices(periods, spendingWindow());
+  const tables = spendingTables(from, to);
   const chips = r.all_categories.concat(r.all_categories.includes('(sans catégorie)') ? [] : ['(sans catégorie)']).map(c =>
     `<label><input type="checkbox" ${r.excluded.includes(c) ? '' : 'checked'} onchange="toggleCat('${jsq(c)}',this.checked)"> <span class="d">${esc(c)}</span></label>`).join('');
-  const avgCell = x => SP.group === 'month' ? `<td class="n">${num(x.avg12)}</td>` : '';  // 12-month average: monthly view only
-  // an amount leads to its transactions
-  const detailLink = (p, c) => '#/spending/' + [SP.matrixGroup, p, SP.months, c].map(enc).join('/');
-  const matrixCell = (p, c) => {
-    const v = mr.matrix[c][p];
-    return '<td class="n">' + (v == null ? '' : '<a class="drill" href="' + esc(detailLink(p, c)) + '" title="Voir les écritures">' + num(v, sym(MASTER), 0) + '</a>') + '</td>';
-  };
-  // the columns in the order of the totals of the page, « Zero » last
-  const rank = c => c === NOT_IN_TOTAL ? Infinity : r.categories.findIndex(x => x.category === c);
-  const cats = Object.keys(mr.matrix).sort((a, b) => rank(a) - rank(b));
-  // one row per period (the latest first), one column per category
-  const totalCell = p => '<td class="n total-col">' + num(periodTotal(mr.matrix, p), sym(MASTER), 0) + '</td>';
-  const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + totalCell(p) + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
+  const spans = [[12, '12 mois'], [24, '24 mois'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans'], [HISTORY, 'Tout']];
+  const spanOptions = spans.map(([v, l]) => `<option value="${v}" ${!SP.window && SP.months === v ? 'selected' : ''}>${l}</option>`).join('');
+  const series = [{name: 'Dépenses lissées', color: 'var(--acc)', type: 'bar', values: s.map(x => x.spread)}]
+    .concat(SP.group === 'month' ? [{name: 'Moyenne 12 mois', color: 'var(--neg)', type: 'line', values: s.map(x => x.avg12)}] : []);
   $('#main').innerHTML = `<h2>Dépenses</h2>
-  <div class="row"><label>Regroupement<select onchange="SP.group=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.group === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-  <label>Période<select onchange="SP.months=+this.value;spending()">${[[12, '12 mois'], [24, '24 mois'], [36, '3 ans'], [60, '5 ans'], [120, '10 ans'], [600, 'Tout']].map(([v, l]) => `<option value="${v}" ${SP.months === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+  <div class="row"><label>Regroupement<select onchange="SP.group=this.value;spending()">${groupOptions(SP.group)}</select></label>
+  <label>Période<select id="sp-months" onchange="setSpendingMonths(this.value)">${spanOptions}<option value="custom" hidden ${SP.window ? 'selected' : ''}>Personnalisée</option></select></label></div>
   <div class="chips"><span class="mut">Catégories générales incluses :</span> ${chips}</div>
-  <div class="mut" style="font-size:12px;margin:4px 0">Dépenses = −montant sur les comptes « en budget ». Les écritures avec un nombre N (&gt;1) dans « In Budget » sont lissées sur N mois.</div>
-  ${drawChart(periods, [{name: 'Dépenses lissées', color: 'var(--acc)', type: 'bar', values: s.map(x => x.spread)}].concat(SP.group === 'month' ? [{name: 'Moyenne 12 mois', color: 'var(--neg)', type: 'line', values: s.map(x => x.avg12)}] : []), {xticks: 12, unit: sym(MASTER)})}
-  <div class="row" style="align-items:start">${paneStart('category', 'Par catégorie générale')}<table><tr><th>Catégorie générale</th><th class="n">Total</th><th class="n">%</th></tr>
-  ${r.categories.map(c => `<tr><td>${esc(c.category)}</td><td class="n ${cls(-c.total)}">${num(c.total)}</td><td class="n">${pct(c.pct)}</td></tr>`).join('')}</table></details>
-  ${paneStart('period', 'Par période')}<div class="scroll" style="max-height:420px;overflow-y:auto"><table><tr><th>Période</th><th class="n">Lissées</th><th class="n">Brutes</th>${SP.group === 'month' ? '<th class="n">Moy. 12 mois</th>' : ''}</tr>
-  ${s.slice().reverse().map(x => `<tr><td>${x.period}${incompleteBubble(x.period, SP.group)}</td><td class="n">${num(x.spread)}</td><td class="n">${num(x.raw)}</td>${avgCell(x)}</tr>`).join('')}</table></div></details></div>
-  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.matrixGroup === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="inline"><input type="checkbox" id="zeroColumn" ${SP.zeroColumn ? 'checked' : ''} onchange="SP.zeroColumn=this.checked;spending()"> Colonne « ${NOT_IN_TOTAL} »</label></div><div class="scroll"><table><tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${cats.map(c => `<th class="n d">${esc(c)}</th>`).join('')}</tr>
-  ${periods.slice().reverse().map(matrixRow).join('')}</table></div>`;
+  <div class="mut" style="font-size:12px;margin:4px 0">Dépenses = −montant sur les comptes « en budget ». Les écritures avec un nombre N (&gt;1) dans « In Budget » sont lissées sur N mois. Les curseurs du graphique choisissent la période affichée.</div>
+  ${drawChart(periods, series, {xticks: 12, unit: sym(MASTER), from, to, onRange: spendingRange})}
+  <div class="row" style="align-items:start">${paneStart('category', 'Par catégorie générale')}<table id="sp-category">${tables.category}</table></details>
+  ${paneStart('period', 'Par période')}<div class="scroll" style="max-height:420px;overflow-y:auto"><table id="sp-period">${tables.period}</table></div></details></div>
+  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${groupOptions(SP.matrixGroup)}</select></label><label class="inline"><input type="checkbox" id="zeroColumn" ${SP.zeroColumn ? 'checked' : ''} onchange="SP.zeroColumn=this.checked;spending()"> Colonne « ${NOT_IN_TOTAL} »</label></div><div class="scroll"><table id="sp-matrix">${tables.matrix}</table></div>`;
 }
 function toggleCat(c, included){
   const set = new Set(SP.exclude || []); included ? set.delete(c) : set.add(c);
@@ -195,8 +266,8 @@ function toggleCat(c, included){
 
 /* The transactions behind an amount of the matrix; their category can be changed in the table.
    A line whose new category is in another general category stays shown, marked as moved, until the page is left */
-async function spendingDetail(group, period, months, category){
-  const q = 'spending/transactions?group=' + enc(group) + '&period=' + enc(period) + '&months=' + (Number(months) || 36) + '&category=' + enc(category);
+async function spendingDetail(group, period, category){
+  const q = 'spending/transactions?group=' + enc(group) + '&period=' + enc(period) + '&months=' + HISTORY + '&category=' + enc(category);
   const [r, m] = await Promise.all([api(q), meta()]);
   const rows = r.transactions, general = new Map(m.categories.map(c => [c.subcategory, c.category]));
   const names = [...new Set([...general.keys(), ...rows.map(t => t.subcategory)].filter(Boolean))].toSorted(tableCompare);
