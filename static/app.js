@@ -147,6 +147,7 @@ function periodTotal(matrix, period){
   return amounts.length ? amounts.reduce((s, v) => s + v, 0) : null;
 }
 const GROUPINGS = [['month', 'Mois'], ['quarter', 'Trimestre'], ['year', 'Année']];
+const groupOptions = selected => GROUPINGS.map(([v, l]) => `<option value="${v}" ${selected === v ? 'selected' : ''}>${l}</option>`).join('');
 /* The whole history is asked (50 years): what the page shows of it is a time window, moved by the sliders of the chart */
 const HISTORY = 600;
 const LATEST = '9999-12';   // the end of a window that follows the current month
@@ -201,7 +202,8 @@ function matrixTable(matrix, periods, categories){
   const cats = Object.keys(matrix).filter(c => periods.some(p => matrix[c][p] != null)).sort((a, b) => rank(a) - rank(b));
   const totalCell = p => '<td class="n total-col">' + num(periodTotal(matrix, p), sym(MASTER), 0) + '</td>';
   const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + totalCell(p) + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
-  const head = `<tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${cats.map(c => `<th class="n d">${esc(c)}</th>`).join('')}</tr>`;
+  const columns = cats.map(c => `<th class="n d">${esc(c)}</th>`).join('');
+  const head = `<tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${columns}</tr>`;
   return head + periods.toReversed().map(matrixRow).join('');
 }
 /* The three tables of the page, for the periods of the chart from `from` to `to` */
@@ -246,14 +248,14 @@ async function spending(){
   const series = [{name: 'Dépenses lissées', color: 'var(--acc)', type: 'bar', values: s.map(x => x.spread)}]
     .concat(SP.group === 'month' ? [{name: 'Moyenne 12 mois', color: 'var(--neg)', type: 'line', values: s.map(x => x.avg12)}] : []);
   $('#main').innerHTML = `<h2>Dépenses</h2>
-  <div class="row"><label>Regroupement<select onchange="SP.group=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.group === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+  <div class="row"><label>Regroupement<select onchange="SP.group=this.value;spending()">${groupOptions(SP.group)}</select></label>
   <label>Période<select id="sp-months" onchange="setSpendingMonths(this.value)">${spanOptions}<option value="custom" hidden ${SP.window ? 'selected' : ''}>Personnalisée</option></select></label></div>
   <div class="chips"><span class="mut">Catégories générales incluses :</span> ${chips}</div>
   <div class="mut" style="font-size:12px;margin:4px 0">Dépenses = −montant sur les comptes « en budget ». Les écritures avec un nombre N (&gt;1) dans « In Budget » sont lissées sur N mois. Les curseurs du graphique choisissent la période affichée.</div>
   ${drawChart(periods, series, {xticks: 12, unit: sym(MASTER), from, to, onRange: spendingRange})}
   <div class="row" style="align-items:start">${paneStart('category', 'Par catégorie générale')}<table id="sp-category">${tables.category}</table></details>
   ${paneStart('period', 'Par période')}<div class="scroll" style="max-height:420px;overflow-y:auto"><table id="sp-period">${tables.period}</table></div></details></div>
-  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.matrixGroup === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="inline"><input type="checkbox" id="zeroColumn" ${SP.zeroColumn ? 'checked' : ''} onchange="SP.zeroColumn=this.checked;spending()"> Colonne « ${NOT_IN_TOTAL} »</label></div><div class="scroll"><table id="sp-matrix">${tables.matrix}</table></div>`;
+  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${groupOptions(SP.matrixGroup)}</select></label><label class="inline"><input type="checkbox" id="zeroColumn" ${SP.zeroColumn ? 'checked' : ''} onchange="SP.zeroColumn=this.checked;spending()"> Colonne « ${NOT_IN_TOTAL} »</label></div><div class="scroll"><table id="sp-matrix">${tables.matrix}</table></div>`;
 }
 function toggleCat(c, included){
   const set = new Set(SP.exclude || []); included ? set.delete(c) : set.add(c);
