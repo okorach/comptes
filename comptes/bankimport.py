@@ -71,6 +71,33 @@ def simplify(desc, subs):
 
 
 # ------------------------------------------------------------- file -> rows
+def _byte_chars(low, high):
+    """The characters a byte of this range becomes when read as Latin-1 or as Windows-1252"""
+    raw = bytes(range(low, high + 1))
+    return "".join(sorted(set(raw.decode("latin-1") + raw.decode("cp1252", errors="ignore"))))
+
+
+# an accented letter (or any non ASCII character) whose UTF-8 bytes were read one by one: a first byte then the following ones
+_NEXT = "[" + re.escape(_byte_chars(0x80, 0xBF)) + "]"
+MOJIBAKE = re.compile(f"[Â-ß]{_NEXT}|[à-ï]{_NEXT}{{2}}|[ð-ô]{_NEXT}{{3}}")
+
+
+def _byte(char):
+    return char.encode("latin-1") if ord(char) < 256 else char.encode("cp1252")
+
+
+def _repaired(match):
+    try:
+        return b"".join(_byte(c) for c in match[0]).decode("utf-8")
+    except UnicodeError:
+        return match[0]   # it was not that after all
+
+
+def fix_accents(text):
+    """Text with its accents back when an export encoded it twice ("RenÃ©" -> "René"); a correct text is left as it is"""
+    return MOJIBAKE.sub(_repaired, text)
+
+
 def decode(b):
     for enc in ("utf-8-sig", "cp1252"):
         try:
@@ -87,7 +114,7 @@ def rows_from_upload(filename, data):
         return [["" if v is None else v for v in r] for r in wb.worksheets[0].iter_rows(values_only=True)]
     if filename.lower().endswith(".xls"):
         raise ValueError("Format .xls non supporté : enregistrez le fichier en .xlsx ou .csv")
-    text = decode(data)
+    text = fix_accents(decode(data))
     first = text.splitlines()[0] if text.splitlines() else ""
     delim = ";" if first.count(";") >= first.count(",") else ","
     return list(csv.reader(io.StringIO(text), delimiter=delim))
@@ -136,16 +163,64 @@ def latest_export(bank, account, subs, name=None, folder=None, scanned=10):
     raise ValueError(f"Aucun export {bank} de ce compte trouvé dans {folder}")
 
 
+REVERTED_STATES = ("REVERTED", "RENVOY")   # Revolut: the transaction was given back (English and French exports)
+
+
+def _revolut(rows, add, cur, multi, subs):
+    """A Revolut statement has all the currencies: an account in one currency only takes its own"""
+    for r in rows[1:]:
+        tcur = str(_g(r, 7)).strip().upper() or cur
+        if tcur != cur and not multi:
+            continue
+        try:
+            d = to_date(str(_g(r, 2)).split(" ")[0]); amt = to_amount(_g(r, 5))
+        except ValueError:
+            continue
+        desc, comment = str(_g(r, 0)).strip(), str(_g(r, 4)).strip()
+        if str(_g(r, 8)).strip().startswith(REVERTED_STATES):
+            comment += f" REVERTED: Original amount {amt}"
+            amt = 0.0
+        else:
+            fee = to_amount(_g(r, 6)) if str(_g(r, 6)).strip() else 0.0
+            if fee:
+                amt -= fee
+                comment += f" (including fee of {fee} {tcur})"
+        add(d, amt, simplify(f"{desc} {comment}".strip(), subs), tcur)
+
+
+def _yuh(rows, add, cur, multi, subs):
+    """A Yuh export has all the currencies; an exchange has a debit in one and a credit in another one, on the same line"""
+    for r in rows[1:]:
+        if str(_g(r, 1)) == "REWARD_RECEIVED":
+            continue
+        sides = [(str(_g(r, k)).strip(), str(_g(r, k + 1)).strip()) for k in (3, 5)]   # debit, then credit: (amount, currency)
+        fee = str(_g(r, 11)).strip()
+        for value, tcur in [(v, c) for v, c in sides if v and (multi or c == cur)]:
+            try:
+                d = to_date(_g(r, 0)); amt = to_amount(value)
+            except ValueError:
+                continue
+            desc = unquote(str(_g(r, 2)))
+            if fee and abs(to_amount(fee)) != 0:
+                desc += f" (including fee of {abs(to_amount(fee))} {tcur})"
+                fee = ""   # once per line
+            add(d, amt, simplify(desc, subs), tcur)
+
+
 def parse(bank, account, filename, data, subs):
-    """account: sqlite Row. Returns list of {date, amount, description}."""
+    """account: sqlite Row. Returns list of {date, amount, description}, and the currency for a multi-currency account."""
     rows = rows_from_upload(filename, data)
     out = []
     cur = account["currency"]
+    multi = dict(account).get("mode") == "multi"
     if bank == "generic":
-        return parse_generic(rows)
+        return parse_generic(rows, cur if multi else None)
 
-    def add(date, amount, desc):
-        out.append({"date": date, "amount": round(float(amount), 6), "description": desc})
+    def add(date, amount, desc, currency=None):
+        entry = {"date": date, "amount": round(float(amount), 6), "description": desc}
+        if multi:
+            entry["currency"] = currency or cur
+        out.append(entry)
 
     if bank == "BoursoBank":
         acc = str(account["number"] or "").strip()
@@ -197,42 +272,16 @@ def parse(bank, account, filename, data, subs):
                 amt = 0.0
             add(d, amt, simplify(f"{_g(r, 12)} {_g(r, 13)} {_g(r, 14)}", subs))
     elif bank == "Revolut":
-        for r in rows[1:]:
-            try:
-                d = to_date(str(_g(r, 2)).split(" ")[0]); amt = to_amount(_g(r, 5))
-            except ValueError:
-                continue
-            desc, comment = str(_g(r, 0)).strip(), str(_g(r, 4)).strip()
-            if str(_g(r, 8)).strip() == "REVERTED":
-                comment += f" REVERTED: Original amount {amt}"
-                amt = 0.0
-            else:
-                fee = to_amount(_g(r, 6)) if str(_g(r, 6)).strip() else 0.0
-                if fee:
-                    amt -= fee
-                    comment += f" (including fee of {fee} {cur})"
-            add(d, amt, simplify(f"{desc} {comment}".strip(), subs))
+        _revolut(rows, add, cur, multi, subs)
     elif bank == "Yuh":
-        for r in rows[1:]:
-            debit, credit = str(_g(r, 3)).strip(), str(_g(r, 5)).strip()
-            tcur = str(_g(r, 4) if debit else _g(r, 6)).strip()
-            if str(_g(r, 1)) == "REWARD_RECEIVED" or tcur != cur:
-                continue
-            try:
-                d = to_date(_g(r, 0)); amt = to_amount(debit or credit)
-            except ValueError:
-                continue
-            desc = unquote(str(_g(r, 2)))
-            fee = str(_g(r, 11)).strip()
-            if fee and abs(to_amount(fee)) != 0:
-                desc += f" (including fee of {abs(to_amount(fee))} {cur})"
-            add(d, amt, simplify(desc, subs))
+        _yuh(rows, add, cur, multi, subs)
     else:
         raise ValueError(f"Format d'import non reconnu pour la banque « {bank} »")
     return out
 
 
-def parse_generic(rows):
+def parse_generic(rows, currency=None):
+    """The export of this application. currency: the one of a multi-currency account (None for the others), for the lines without one."""
     meta = {}
     for c in rows[0]:
         if c and "=" in str(c):
@@ -244,16 +293,19 @@ def parse_generic(rows):
         # original currency and amount: columns of the export for the transactions in a currency other than the one of the account
         if str(_g(r, 5)).strip() and str(_g(r, 6)).strip():
             p["fx_currency"], p["fx_amount"] = str(_g(r, 5)).strip().upper(), to_amount(_g(r, 6))
+        if currency:
+            p["currency"] = str(_g(r, 10)).strip().upper() or currency
         out.append(p)
     return out
 
 
 def split_new(con, account_id, parsed):
-    existing = Counter((r[0], round(r[1] or 0.0, 2), r[2] or "") for r in con.execute(
-        "SELECT date,native_amount,description FROM transactions WHERE account=?", (account_id,)))
+    # (descriptions imported before the accents were repaired still match)
+    existing = Counter((r[0], round(r[1] or 0.0, 2), fix_accents(r[2] or ""), r[3]) for r in con.execute(
+        "SELECT date,native_amount,description,currency FROM transactions WHERE account=?", (account_id,)))
     new, dup = [], []
     for p in parsed:
-        key = (p["date"], round(p["amount"], 2), p["description"] or "")
+        key = (p["date"], round(p["amount"], 2), p["description"] or "", p.get("currency"))
         if existing[key] > 0:
             existing[key] -= 1; dup.append(p)
         else:
@@ -263,8 +315,9 @@ def split_new(con, account_id, parsed):
 
 def commit_new(con, account_id, new):
     for p in new:
-        con.execute("INSERT INTO transactions(account,date,native_amount,description,subcategory,fx_currency,fx_amount) VALUES(?,?,?,?,?,?,?)",
-                    (account_id, p["date"], p["amount"], p["description"], p.get("subcategory"), p.get("fx_currency"), p.get("fx_amount")))
+        con.execute("INSERT INTO transactions(account,date,native_amount,description,subcategory,fx_currency,fx_amount,currency) "
+                    "VALUES(?,?,?,?,?,?,?,?)", (account_id, p["date"], p["amount"], p["description"], p.get("subcategory"),
+                                                p.get("fx_currency"), p.get("fx_amount"), p.get("currency")))
     from . import calc
     calc.recompute_account(con, account_id)
     con.commit()

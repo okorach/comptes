@@ -17,7 +17,7 @@ The database is a single SQLite file (`comptes.db`, git-ignored). Back it up lik
 
 | Workbook | App |
 |---|---|
-| Account sheets (flow / balance / shares accounts, multi-currency) | Account page: add / edit / delete entries, balances recomputed automatically. Entries of a flow account can be in another currency than the account: the original amount is kept next to the amount in the account currency (entered, or converted at the exchange rate of the day), and the balance is in the account currency |
+| Account sheets (flow / balance / shares accounts, multi-currency) | Account page: add / edit / delete entries, balances recomputed automatically. Entries of a flow account can be in another currency than the account: the original amount is kept next to the amount in the account currency (entered, or converted at the exchange rate of the day), and the balance is in the account currency. **Multi-currency accounts** (a box when creating the account): each entry is in its own currency, a balance is kept for each currency, and the total balance is given in the currency of the account |
 | `Solde`, `Solde par compte` | Overview: net worth over time, totals by bank / availability year / type |
 | `Budget`, `Stats`, `Ventilation`, `Etude` pivots, `GenBudget` | **Dépenses** page (month / quarter / year, category matrix, 12-month average, spreading over N months; whole history, the last 3 years shown by default, the sliders of the chart move the period shown; click an amount of the matrix to see its transactions and change their category) |
 | (Excel filter on each sheet) | **Recherche** page: finds entries across all the accounts by free text (every word, accents and case ignored), account, category / sub-category, date range and amount range (absolute value, in the master currency, the account currency or the original currency). Each result links to the entry in its own account, which opens on it, highlighted; « Retour à la recherche » finds the search again |
@@ -32,7 +32,8 @@ The database is a single SQLite file (`comptes.db`, git-ignored). Back it up lik
 
 ## Rules reproduced from the workbook
 
-* Account modes: `flow` (you enter amounts), `snapshot` (you enter the balance, amount = difference),
+* Account modes: `flow` (you enter amounts), `multi` (amounts in several currencies; the Revolut and Yuh imports take them all),
+  `snapshot` (you enter the balance, amount = difference),
   `shares` (quantity x price), `static` (imported EUR values, e.g. PEE Peugeot francs).
 * Foreign accounts: EUR = native / rate, rate = last rate on or before the date (rates are "units per 1 EUR").
 * Budget: only accounts flagged in budget; row value N > 1 spreads the amount over N months, 0 excludes the row;

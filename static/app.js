@@ -341,7 +341,7 @@ function duplicateIds(transactions){
   const groups = new Map();
   for (const t of transactions) {
     if (t.native_amount === null || t.native_amount === undefined || t.not_duplicate) continue;
-    const key = JSON.stringify([t.date, Math.round(t.native_amount * 100), (t.description ?? '').trim()]);
+    const key = JSON.stringify([t.date, Math.round(t.native_amount * 100), (t.description ?? '').trim(), t.currency ?? null]);
     groups.set(key, [...(groups.get(key) ?? []), t.id]);
   }
   return new Set([...groups.values()].filter(ids => ids.length > 1).flat());
@@ -355,18 +355,23 @@ async function notDuplicate(tid, aid){
   await account(aid);
   window.scrollTo?.(0, y);   // stay where we were in the list
 }
+/* The end of the line of a transaction: description, category (typed in the cell when there is none) and buttons */
+function txEnd(t, aid, category){
+  const edit = `editTx(${esc(JSON.stringify(t))})`, del = `delTx(${Number(t.id)},'${jsq(aid)}')`;
+  const budget = t.in_budget ? ` <span class="mut">(${esc(t.in_budget)})</span>` : '';
+  const categoryText = t.subcategory ? esc(t.subcategory) : categoryInput(t);   // no category yet: it is typed in the cell
+  const categoryCell = category ? '<td>' + categoryText + budget + '</td>' : '';
+  return `<td>${esc(t.description)}</td>${categoryCell}
+  <td class="s actions">${iconButton('pen', 'Modifier', edit)}${iconButton('trash', 'Supprimer', del)}</td></tr>`;
+}
+const txStart = t => `<tr id="tx-${Number(t.id)}"${t.id === FOCUS ? ' class="hl"' : ''}><td class="nw">${esc(t.date)}</td>`;
 function txRow(t, foreign, aid, hasFx = false, amounts = true, duplicates = new Set(), category = true){
   const nativeAmount = foreign && amounts ? `<td class="n mut">${num(t.native_amount, '')}</td>` : '';
   const native = foreign ? nativeAmount + `<td class="n mut">${num(t.native_balance, '')}</td>` : '';
   const flag = duplicates.has(t.id) ? duplicateBubble(t, aid) : '';   // orange bullet left of the amount
   const amount = amounts ? `<td class="n ${cls(t.amount_main)}">${flag}${num(t.amount_main)}</td>` : '';
   const origin = hasFx ? `<td class="n mut">${num(t.fx_amount, '')}</td><td>${esc(t.fx_currency)}</td>` : '';
-  const edit = `editTx(${esc(JSON.stringify(t))})`, del = `delTx(${Number(t.id)},'${jsq(aid)}')`;
-  const budget = t.in_budget ? ` <span class="mut">(${esc(t.in_budget)})</span>` : '';
-  const categoryText = t.subcategory ? esc(t.subcategory) : categoryInput(t);   // no category yet: it is typed in the cell
-  const categoryCell = category ? '<td>' + categoryText + budget + '</td>' : '';
-  return `<tr id="tx-${Number(t.id)}"${t.id === FOCUS ? ' class="hl"' : ''}><td class="nw">${esc(t.date)}</td>${amount}<td class="n">${num(t.balance_main)}</td>${native}${origin}<td>${esc(t.description)}</td>${categoryCell}
-  <td class="s actions">${iconButton('pen', 'Modifier', edit)}${iconButton('trash', 'Supprimer', del)}</td></tr>`;
+  return `${txStart(t)}${amount}<td class="n">${num(t.balance_main)}</td>${native}${origin}${txEnd(t, aid, category)}`;
 }
 const NATIVE_KEY = {y1: 'n1', y2: 'n2', y3: 'n3', y4: 'n4', y5: 'n5', y8: 'n8', y_all: 'n_all'};
 const INTEREST_PERIODS = [['1 an', 'y1'], ['2 ans', 'y2'], ['3 ans', 'y3'], ['4 ans', 'y4'], ['5 ans', 'y5'], ['8 ans', 'y8'], ['Depuis le début', 'y_all']];
@@ -413,6 +418,46 @@ const txColumns = (foreign, cur, hasFx, amounts = true, category = true) => [
   ...(hasFx ? [{label: "Montant d'origine", num: true, value: t => t.fx_amount}, {label: "Devise d'origine", value: t => t.fx_currency}] : []),
   {label: 'Description', filter: 'text', value: t => t.description}, ...(category ? [{label: 'Catégorie', filter: 'checks', value: t => t.subcategory}] : []), {label: '', sort: false, filter: false, clearButton: true, value: () => null},
 ];
+/* ------------------------------------------------------------ multi-currency accounts */
+/* Each transaction is in its currency, with the balance of that currency; the total of all of them is given in the currency of the
+   application and, when it is another one, in the currency of the account */
+function multiRow(t, a, duplicates = new Set(), category = true){
+  const flag = duplicates.has(t.id) ? duplicateBubble(t, a.id) : '';
+  const own = a.currency === MASTER ? '' : `<td class="n">${num(t.account_balance, sym(a.currency))}</td>`;
+  return `${txStart(t)}<td class="n ${cls(t.native_amount)}">${flag}${num(t.native_amount, '')}</td><td>${esc(t.currency)}</td><td class="n">${num(t.native_balance, '')}</td>`
+    + `<td class="n mut">${num(t.amount_main)}</td><td class="n">${num(t.balance_main)}</td>${own}${txEnd(t, a.id, category)}`;
+}
+const multiColumns = (currency, category = true) => [
+  {label: 'Date', filter: 'range', input: 'date', value: t => t.date}, {label: 'Montant', num: true, filter: 'range', value: t => t.native_amount},
+  {label: 'Devise', filter: 'checks', value: t => t.currency}, {label: 'Solde devise', num: true, filter: false, value: t => t.native_balance},
+  {label: 'Montant ' + sym(MASTER), num: true, filter: 'range', value: t => t.amount_main}, {label: 'Solde total ' + sym(MASTER), num: true, filter: false, value: t => t.balance_main},
+  ...(currency === MASTER ? [] : [{label: 'Solde total ' + sym(currency), num: true, filter: false, value: t => t.account_balance}]),
+  {label: 'Description', filter: 'text', value: t => t.description}, ...(category ? [{label: 'Catégorie', filter: 'checks', value: t => t.subcategory}] : []),
+  {label: '', sort: false, filter: false, clearButton: true, value: () => null},
+];
+/* Balance of each currency, with its value in the currency of the account */
+function balancesPanel(balances, currency){
+  if (!balances?.length) return '';
+  const row = b => `<tr><td>${esc(b.currency)}</td><td class="n ${cls(b.balance)}">${num(b.balance, sym(b.currency))}</td><td class="n mut">${b.currency === currency ? '' : num(b.converted, sym(currency))}</td></tr>`;
+  return `<table class="balances"><tr><th>Devise</th><th class="n">Solde</th><th class="n">En ${esc(sym(currency))}</th></tr>${balances.map(row).join('')}</table>`;
+}
+/* The balance of today in the head of the page: a multi-currency account shows it in its currency first, the others in the currency of the application */
+function headBalance(a, last){
+  const small = text => `<div class="mut d">${text}</div>`;
+  if (a.mode === 'multi') {
+    const main = a.currency === MASTER ? '' : small(num(last?.balance_main ?? 0));
+    return `<div class="big">${num(last?.account_balance ?? 0, sym(a.currency))}</div>${main}`;
+  }
+  const native = a.currency === MASTER ? '' : small(num(last?.native_balance ?? 0, sym(a.currency)));
+  return `<div class="big">${num(last?.balance_main ?? 0)}</div>${native}`;
+}
+/* The table of the transactions of an account: its columns, and how a line is drawn */
+function txTable(a, tr, fixed){
+  const duplicates = duplicateIds(tr);
+  if (a.mode === 'multi') return {columns: multiColumns(a.currency, !fixed), row: t => multiRow(t, a, duplicates, !fixed)};
+  const foreign = a.currency !== MASTER, hasFx = tr.some(t => t.fx_currency);
+  return {columns: txColumns(foreign, sym(a.currency), hasFx, showsAmount(a), !fixed), row: t => txRow(t, foreign, a.id, hasFx, showsAmount(a), duplicates, !fixed)};
+}
 /* ------------------------------------------------------------ category typed in the table */
 /* The category typed in the cell of a table (a transaction without one, or one to change): a list of the categories narrows as the text is typed */
 let PICK = null;     // {rows, row, names}: the transactions shown, how one is drawn, and the categories
@@ -545,7 +590,11 @@ function focusNextCategory(input){
 window.addEventListener('scroll', pickerPlace, true);
 window.addEventListener('hashchange', () => { if (PICKER) pickerClose(); });
 /* Input fields of an entry, depending on the way the balance of the account is kept */
-function modeFields(a, cur, lastQty = ''){
+function modeFields(a, cur, lastQty = '', currencies = []){
+  if (a.mode === 'multi') {
+    const options = currencies.map(c => `<option>${esc(c)}</option>`).join('');
+    return `<label>Montant<input id="f_amt" size="12"></label><label>Devise<input id="f_cur" list="f_curs" size="5" maxlength="3" value="${esc(a.currency)}" data-own="${esc(a.currency)}"><datalist id="f_curs">${options}</datalist></label>`;
+  }
   if (a.mode === 'snapshot') return `<label>Solde (${cur})<input id="f_bal" size="12"></label>`;
   // shares: only the price is needed; the number of shares is the one of the previous entry, unless changed
   if (a.mode === 'shares') return `<label>Nb de titres<input id="f_qty" size="10" value="${esc(lastQty)}" title="Par défaut : le nombre de titres de l'écriture précédente"></label><label>Prix unitaire *<input id="f_px" size="10" required></label>`;
@@ -557,32 +606,32 @@ async function account(id, msg = '', focus = null){
   FOCUS = focus;
   const [info, tr, m] = await Promise.all([api('account/' + enc(id)), api('account/' + enc(id) + '/transactions'), meta()]);
   if (focus && !tr.some(t => t.id === focus)) msg = 'Écriture introuvable (supprimée ?)';
-  const a = info.account, cur = esc(sym(a.currency)), foreign = a.currency !== MASTER;
+  const a = info.account, cur = esc(sym(a.currency));
   const hasDep = !['Courant', 'Autres', null].includes(a.type);
   const bank = a.bank || '';
-  const hasFx = tr.some(t => t.fx_currency), duplicates = duplicateIds(tr);
   const categoryOptions = chosen => '<option value=""></option>' + m.categories.toSorted((a, b) => tableCompare(a.subcategory, b.subcategory)).map(c => `<option${c.subcategory === chosen ? ' selected' : ''}>${esc(c.subcategory)}</option>`).join('');
   const fixed = a.default_category || '';   // a default category: all the transactions are in it, the column and the field of the form are not needed
   const categoryField = fixed ? '' : `<label>Catégorie<select id="f_sub">${categoryOptions('')}</select></label>`;
   ENTRY_MODE = a.mode;
   TX_COUNT = tr.length;
   LAST_QTY = tr.find(t => t.qty != null)?.qty ?? '';   // the transactions are the latest first
-  const fields = modeFields(a, cur, LAST_QTY);
+  const currencies = [...new Set([a.currency, ...tr.map(t => t.currency), ...(m.currencies ?? [])].filter(Boolean))];
+  const fields = modeFields(a, cur, LAST_QTY, currencies);
   const autoText = isAutoEntry(a) ? ' placeholder="automatique" title="Vide : \u00ab Delta \u2026 \u00bb est écrit automatiquement ; la catégorie vide devient Epargne"' : '';
   const bankOptions = (info.import_formats ?? []).map(b => `<option ${b === bank ? 'selected' : ''}>${b}</option>`).join('');
   // the format of the file follows the bank of the account; the selector is only for a bank whose export we cannot read
   const formatSelect = info.import_format || !bankOptions ? '' : `<select id="imp_bank" title="Format du fichier">${bankOptions}</select>`;
   const latestButton = info.latest_export ? `<button title="Importe le dernier fichier exporté du site de la banque, trouvé dans le dossier Téléchargements" onclick="importLatest('${jsq(a.id)}')">Importer le dernier export</button>` : '';
-  const importer = a.mode === 'flow' || a.mode === 'static'  // only the accounts that take amounts can import them
+  const importer = ['flow', 'multi', 'static'].includes(a.mode)  // only the accounts that take amounts can import them
     ? `<label class="inline">Importer ${formatSelect}<input type="file" id="imp_file" accept=".csv,.xlsx,.txt" onchange="importPreview('${jsq(a.id)}')"></label>${latestButton}` : '';
   const last = tr.find(t => t.date <= new Date().toISOString().slice(0, 10));   // the transactions are the latest first: the balance of today is the one of the first that is not in the future
-  const balance = last?.balance_main ?? 0, nativeBalance = foreign ? `<div class="mut d">${num(last?.native_balance ?? 0, sym(a.currency))}</div>` : '';
-  const drawRow = t => txRow(t, foreign, a.id, hasFx, showsAmount(a), duplicates, !fixed);
+  const {columns, row: drawRow} = txTable(a, tr, fixed);
   const names = [...new Set([...m.categories.map(c => c.subcategory), ...tr.map(t => t.subcategory)].filter(Boolean))].toSorted(tableCompare);
   PICK = {rows: tr, row: drawRow, names};
   pickerClose();
   $('#main').innerHTML = `<div class="account-head"><h2><span class="d">${esc(a.id)}</span> <span class="mut d" style="font-size:13px">${esc(a.type)} · ${esc(bank)} · ${esc(a.currency)} · ${esc(a.status)}${a.availability ? " · dispo " + esc(a.availability) : ""}</span></h2>
-  <div class="account-balance"><div class="mut">Solde</div><div class="big">${num(balance)}</div>${nativeBalance}</div></div>
+  <div class="account-balance"><div class="mut">Solde</div>${headBalance(a, last)}</div></div>
+  ${a.mode === 'multi' ? balancesPanel(info.balances, a.currency) : ''}
   <div class="row">${focus ? '<button onclick="location.hash=\'#/search\'">← Retour à la recherche</button>' : '<button onclick="location.hash=\'#/\'">← Retour</button>'}
   <label>Catégorie par défaut<select id="a_defcat" onchange="setDefaultCategory('${jsq(a.id)}')">${categoryOptions(fixed)}</select></label>
   <button onclick="${a.status === 'Open' ? 'askCloseAccount' : 'reopenAccount'}('${jsq(a.id)}')">${a.status === 'Open' ? 'Clôturer' : 'Rouvrir'} le compte</button>
@@ -594,7 +643,7 @@ async function account(id, msg = '', focus = null){
   <label>Description<input id="f_desc" size="34"${autoText}></label>${categoryField}
   ${a.in_budget ? '<label>Lissage (mois)<input id="f_bud" size="4" placeholder="vide"></label>' : ''}
   <button class="primary" onclick="saveTx('${jsq(a.id)}')">Enregistrer</button><button onclick="resetForm()">Annuler</button></div><div id="form_err" class="err"></div></div>
-  <div class="account-grid ${hasDep ? '' : 'solo'}"><div class="g-tx">${dataTable(txColumns(foreign, sym(a.currency), hasFx, showsAmount(a), !fixed), tr, drawRow, {noun: 'écritures'})}</div>
+  <div class="account-grid ${hasDep ? '' : 'solo'}"><div class="g-tx">${dataTable(columns, tr, drawRow, {noun: 'écritures'})}</div>
   ${hasDep ? yieldsPanel(info, a) + depositsPanel(info, a, cur) : ''}</div>`;
   EDIT = null;
   $('#f_px')?.focus?.();   // shares: the price is what is typed
@@ -606,6 +655,7 @@ function resetForm(){
   EDIT = null; $('#form_title').textContent = 'Nouvelle écriture';
   ['f_amt', 'f_bal', 'f_px', 'f_desc', 'f_bud'].forEach(i => { if ($('#' + i)) $('#' + i).value = ''; });
   if ($('#f_qty')) $('#f_qty').value = LAST_QTY;
+  if ($('#f_cur')) $('#f_cur').value = $('#f_cur').dataset.own;
 }
 function editTx(t){
   EDIT = t.id; EDIT_FX = {fx_currency: t.fx_currency, fx_amount: t.fx_amount}; EDIT_SUB = t.subcategory; $('#form_title').textContent = 'Modifier l\'écriture #' + t.id;
@@ -615,13 +665,14 @@ function editTx(t){
   if ($('#f_bal')) $('#f_bal').value = t.native_balance ?? '';
   if ($('#f_qty')) { $('#f_qty').value = t.qty ?? ''; $('#f_px').value = t.price ?? ''; }
   if ($('#f_bud')) $('#f_bud').value = t.in_budget ?? '';
+  if ($('#f_cur')) $('#f_cur').value = t.currency ?? '';
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 async function saveTx(id){
   const g = i => $('#' + i) ? $('#' + i).value : null;
   const kept = EDIT ? EDIT_SUB : null;   // without the field (default category of the account), the own category of the transaction is kept
   const subcategory = $('#f_sub') ? g('f_sub') : kept;
-  const body = {date: g('f_date'), description: g('f_desc'), subcategory, native_amount: g('f_amt'), native_balance: g('f_bal'), qty: g('f_qty'), price: g('f_px'), in_budget: g('f_bud'), fx_currency: EDIT ? EDIT_FX.fx_currency : null, fx_amount: EDIT ? EDIT_FX.fx_amount : null};   // the original amount of an existing transaction is kept
+  const body = {date: g('f_date'), description: g('f_desc'), subcategory, native_amount: g('f_amt'), native_balance: g('f_bal'), qty: g('f_qty'), price: g('f_px'), in_budget: g('f_bud'), fx_currency: EDIT ? EDIT_FX.fx_currency : null, fx_amount: EDIT ? EDIT_FX.fx_amount : null, currency: g('f_cur')};   // the original amount of an existing transaction is kept
   try {
     if (!body.date) throw new Error('Date requise');
     if (ENTRY_MODE === 'shares' && !(body.price ?? '').trim()) throw new Error('Prix unitaire requis');   // a share account: the price is the only thing needed
@@ -741,7 +792,8 @@ async function importShow(id, request){
   try {
     const r = await api('account/' + enc(id) + '/import', 'POST', IMPORT);
     if (IMPORT.latest) IMPORT = {latest: true, name: r.filename};   // what is imported is the file that was shown
-    const previewRow = p => `<tr><td>${p.date}</td><td class="n ${cls(p.amount)}">${num(p.amount)}</td><td>${esc(p.description)}</td></tr>`;
+    const previewAmount = p => num(p.amount, p.currency ? sym(p.currency) : sym(MASTER));   // multi-currency accounts: each line has its currency
+    const previewRow = p => `<tr><td>${p.date}</td><td class="n ${cls(p.amount)}">${previewAmount(p)}</td><td>${esc(p.description)}</td></tr>`;
     const preview = r.new.slice(0, 200).map(previewRow).join('');
     const list = r.new.length ? `<div class="scroll" style="max-height:240px;overflow-y:auto"><table>${preview}</table></div>
     <button class="primary" onclick="importCommit('${jsq(id)}')">Importer ${r.new.length} écritures</button>` : '';
@@ -763,8 +815,9 @@ async function admin(msg = ''){
   <label>Devise<select id="n_cur">${m.currencies.map(c => `<option>${c}</option>`).join('')}</select></label>
   <label>Dispo (année)<input id="n_av" size="5" value="0"></label><label>Fiscalité<input id="n_tax" size="5" value="0"></label>
   <label style="flex-direction:row;align-items:center"><input type="checkbox" id="n_bud"> en budget</label>
+  <label class="inline" title="Les écritures peuvent être dans plusieurs devises, avec un solde par devise ; la devise choisie est celle du solde total"><input type="checkbox" id="n_multi"> multi-devises</label>
   <button class="primary" onclick="createAcc()">Créer</button></div><div id="n_err" class="err"></div>
-  <div class="mut" style="font-size:12px">Compte de type « Courant » : saisie des montants (solde cumulé). Autres types : saisie du solde (le montant est la différence). Pour des titres cotés, créez le compte puis choisissez le mode « shares » dans la base si besoin.</div></div>
+  <div class="mut" style="font-size:12px">Compte de type « Courant » : saisie des montants (solde cumulé). Autres types : saisie du solde (le montant est la différence). Pour des titres cotés, créez le compte puis choisissez le mode « shares » dans la base si besoin. Compte « multi-devises » : saisie des montants, chacun dans sa devise ; la devise du compte est celle de son solde total.</div></div>
   <div class="admin-pair">
   <div class="card"><b>Devise principale</b> <span class="mut">(totaux, soldes et rendements de tous les comptes)</span><div class="row">
   <label>Devise<select id="m_cur">${[...new Set(m.currencies)].map(c => `<option ${c === m.master_currency ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
@@ -873,7 +926,7 @@ async function createAcc(){
   const v = i => $('#' + i).value;
   try {
     if (!v('n_id').trim()) throw new Error('Nom requis');
-    await api('accounts', 'POST', {id: v('n_id').trim(), number: v('n_nbr'), bank: v('n_bank'), type: v('n_type'), currency: v('n_cur'), availability: v('n_av'), tax: v('n_tax'), in_budget: $('#n_bud').checked});
+    await api('accounts', 'POST', {id: v('n_id').trim(), number: v('n_nbr'), bank: v('n_bank'), type: v('n_type'), currency: v('n_cur'), availability: v('n_av'), tax: v('n_tax'), in_budget: $('#n_bud').checked, multi: $('#n_multi').checked});
     location.hash = '#/account/' + enc(v('n_id').trim());
   } catch (e) { $('#n_err').textContent = e.message.includes('UNIQUE') ? 'Ce compte existe déjà' : e.message; }
 }

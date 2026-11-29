@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS accounts(
   id TEXT PRIMARY KEY, number TEXT, bank TEXT, availability INTEGER DEFAULT 0,
   status TEXT DEFAULT 'Open', currency TEXT DEFAULT 'EUR', type TEXT DEFAULT 'Courant',
   in_budget INTEGER DEFAULT 0, tax REAL DEFAULT 0, website TEXT,
-  mode TEXT DEFAULT 'flow'  -- flow | snapshot | shares | static
+  mode TEXT DEFAULT 'flow'  -- flow | multi (flow in several currencies) | snapshot | shares | static
 );
 CREATE TABLE IF NOT EXISTS account_types(name TEXT PRIMARY KEY, interest_period INTEGER, tax REAL);
 CREATE TABLE IF NOT EXISTS categories(subcategory TEXT PRIMARY KEY, category TEXT);
@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS transactions(
   description TEXT, subcategory TEXT, in_budget REAL, qty REAL, price REAL,
   fx_currency TEXT, fx_amount REAL,         -- original amount, when the transaction is in a currency other than the one of the account
   fx_auto INTEGER DEFAULT 0,                -- 1: native_amount is converted from fx_amount, 0: it was entered
-  not_duplicate INTEGER DEFAULT 0           -- 1: the user said it is not a duplicate of a transaction with the same date, amount and description
+  not_duplicate INTEGER DEFAULT 0,          -- 1: the user said it is not a duplicate of a transaction with the same date, amount and description
+  currency TEXT,                            -- multi-currency accounts: currency of native_amount and native_balance (the balance in it)
+  account_balance REAL                      -- multi-currency accounts: balance of all the currencies, in the currency of the account
 );
 CREATE INDEX IF NOT EXISTS ix_tr_acc ON transactions(account, date);
 CREATE TABLE IF NOT EXISTS deposits(
@@ -43,7 +45,7 @@ ADDED_COLUMNS = {
     "accounts": {"default_category": "TEXT"},   # when set, every transaction of the account is in this category
     "interests": dict.fromkeys(LATER_PERIODS + NATIVE_INTEREST_COLUMNS, "REAL"),
     "transactions": {"fx_currency": "TEXT", "fx_amount": "REAL", "fx_auto": "INTEGER DEFAULT 0",
-                     "not_duplicate": "INTEGER DEFAULT 0"},
+                     "not_duplicate": "INTEGER DEFAULT 0", "currency": "TEXT", "account_balance": "REAL"},
 }
 
 

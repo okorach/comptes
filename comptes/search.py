@@ -102,6 +102,7 @@ def run(con: sqlite3.Connection, q: dict) -> dict:
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     total = con.execute(f"SELECT COUNT(*) {source}{clause}", args).fetchone()[0]
     rows = con.execute(
-        f"SELECT t.id,t.account,t.date,t.amount_main,t.native_amount,a.currency,t.fx_currency,t.fx_amount,t.description,{CATEGORY} AS subcategory,c.category "
+        "SELECT t.id,t.account,t.date,t.amount_main,t.native_amount,COALESCE(t.currency,a.currency) AS currency,t.fx_currency,t.fx_amount,t.description,"
+        f"{CATEGORY} AS subcategory,c.category "
         f"{source}{clause} ORDER BY t.date DESC, t.id DESC LIMIT ?", [*args, limit]).fetchall()
     return {"rows": [dict(r) for r in rows], "total": total, "truncated": total > len(rows)}
