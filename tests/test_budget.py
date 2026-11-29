@@ -80,6 +80,14 @@ class BudgetTest(unittest.TestCase):
         fixed = budget.details(self.con, "month", "2024-01", "Divers", 3, today=today)
         self.assertEqual({t["fixed_category"] for t in fixed["transactions"]}, {"Loisirs"})
 
+    def test_zero_is_left_out_by_default(self):
+        self.con.execute("INSERT INTO categories VALUES('Virement','Zero')")
+        ops.add_transaction(self.con, "Courant", {"date": "2024-01-12", "native_amount": "5000", "subcategory": "Virement"})
+        today = dt.date(2024, 3, 31)
+        self.assertNotIn("Zero", budget.report(self.con, "year", 3, today=today)["matrix"])
+        self.assertAlmostEqual(budget.report(self.con, "year", 3, today=today)["series"][0]["spread"], 400.0)
+        self.assertEqual(budget.report(self.con, "year", 3, exclude=(), today=today)["matrix"]["Zero"], {"2024": -5000.0})
+
     def test_categories(self):
         self.assertIn("Alimentation", budget.all_categories(self.con))
 

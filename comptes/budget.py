@@ -5,13 +5,13 @@ Rules (from the VBA GenBudget macro):
     0 -> excluded, integer N>1 -> amount spread over N months (first part on the original
     date, the others on the 1st of the following months), 1 -> normal.
   * spend = -amount (income is negative).  Categories Salaire, Epargne and Impôts are excluded by default
-    (this reproduces the workbook's Budget sheet to the cent).
+    (this reproduces the workbook's Budget sheet to the cent), as well as Zero (transfers that should cancel each other out).
 """
 import datetime as dt
 from collections import defaultdict
 
 
-DEFAULT_EXCLUDE = ("Salaire", "Epargne", "Impôts")
+DEFAULT_EXCLUDE = ("Salaire", "Epargne", "Impôts", "Zero")
 
 
 def _add_months(y, m, k):

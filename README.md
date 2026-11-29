@@ -36,7 +36,7 @@ The database is a single SQLite file (`comptes.db`, git-ignored). Back it up lik
   `shares` (quantity x price), `static` (imported EUR values, e.g. PEE Peugeot francs).
 * Foreign accounts: EUR = native / rate, rate = last rate on or before the date (rates are "units per 1 EUR").
 * Budget: only accounts flagged in budget; row value N > 1 spreads the amount over N months, 0 excludes the row;
-  categories Salaire, Epargne, Impôts excluded by default.
+  categories Salaire, Epargne, Impôts, Zero excluded by default.
 
 ## Tests (`tests/`)
 

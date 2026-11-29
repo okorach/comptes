@@ -129,15 +129,18 @@ function homeTotal(rows){
 const homeRow = a => `<tr class="click${a.status === 'Closed' ? ' closed' : ''}" onclick="location.hash='#/account/${enc(a.id)}'"><td title="${esc(availabilityText(a))}">${esc(a.id)}${staleBubble(a)}</td><td class="n ${a.status === 'Closed' ? '' : cls(a.balance_main)}">${num(a.balance_main)}</td><td class="fit">${esc(a.last_date ? a.last_date.slice(0, 10) : '–')}</td><td class="n mut">${a.currency === MASTER ? '' : num(a.balance_native, sym(a.currency))}</td><td>${esc(a.type)}</td><td>${esc(a.bank)}</td></tr>`;
 
 /* ------------------------------------------------------------------ spending */
-let SP = {group: 'month', matrixGroup: 'month', months: 36, exclude: null};
+let SP = {group: 'month', matrixGroup: 'month', months: 36, exclude: null, zeroColumn: true};
 /* The quarter or the year in progress is incomplete: an orange bullet is shown next to it (the month too) */
 function incompleteBubble(period, group, today = new Date()){
   const year = today.getFullYear();
   const current = {year: String(year), quarter: `${year}-T${Math.floor(today.getMonth() / 3) + 1}`, month: `${year}-${String(today.getMonth() + 1).padStart(2, '0')}`}[group];
   return period === current ? bubble(true, {year: 'Année incomplète', quarter: 'Trimestre incomplet', month: 'Mois incomplet'}[group]) : '';
 }
-/* The general category left out of the total of a period of the matrix */
+/* The general category of what should cancel itself out (transfers): never in the total of a period of the matrix; its column is shown
+   or hidden by its own toggle, whether it is included in the chart or not */
 const NOT_IN_TOTAL = 'Zero';
+/* The general categories left out of the matrix: those left out of the page, except « Zero » which follows the toggle of its column */
+const matrixExclude = (excluded, zeroColumn) => [...excluded.filter(c => c !== NOT_IN_TOTAL), ...(zeroColumn ? [] : [NOT_IN_TOTAL])];
 /* Total of a period over the general categories of the matrix; null when none has an amount */
 function periodTotal(matrix, period){
   const amounts = Object.entries(matrix).filter(([c, row]) => c !== NOT_IN_TOTAL && row[period] != null).map(([, row]) => row[period]);
@@ -150,9 +153,10 @@ async function spending(){
   const r = await api(q);
   SP.exclude = r.excluded;
   const s = r.series;
-  // the matrix has its own grouping: asked again only when it differs from the one of the page
-  const mq = `spending?group=${SP.matrixGroup}&months=${SP.months}&exclude=${enc(r.excluded.join(',') || '')}`;
-  const mr = SP.matrixGroup === SP.group ? r : await api(mq);
+  // the matrix has its own grouping and column « Zero »: asked again only when it differs from the page
+  const left = matrixExclude(r.excluded, SP.zeroColumn);
+  const same = SP.matrixGroup === SP.group && left.toSorted().join(',') === r.excluded.toSorted().join(',');
+  const mr = same ? r : await api(`spending?group=${SP.matrixGroup}&months=${SP.months}&exclude=${enc(left.join(','))}`);
   const periods = mr.series.map(x => x.period);
   const chips = r.all_categories.concat(r.all_categories.includes('(sans catégorie)') ? [] : ['(sans catégorie)']).map(c =>
     `<label><input type="checkbox" ${r.excluded.includes(c) ? '' : 'checked'} onchange="toggleCat('${jsq(c)}',this.checked)"> <span class="d">${esc(c)}</span></label>`).join('');
@@ -163,7 +167,9 @@ async function spending(){
     const v = mr.matrix[c][p];
     return '<td class="n">' + (v == null ? '' : '<a class="drill" href="' + esc(detailLink(p, c)) + '" title="Voir les écritures">' + num(v, sym(MASTER), 0) + '</a>') + '</td>';
   };
-  const cats = Object.keys(mr.matrix).sort((a, b) => (r.categories.findIndex(x => x.category === a)) - (r.categories.findIndex(x => x.category === b)));
+  // the columns in the order of the totals of the page, « Zero » last
+  const rank = c => c === NOT_IN_TOTAL ? Infinity : r.categories.findIndex(x => x.category === c);
+  const cats = Object.keys(mr.matrix).sort((a, b) => rank(a) - rank(b));
   // one row per period (the latest first), one column per category
   const totalCell = p => '<td class="n total-col">' + num(periodTotal(mr.matrix, p), sym(MASTER), 0) + '</td>';
   const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + totalCell(p) + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
@@ -177,7 +183,7 @@ async function spending(){
   ${r.categories.map(c => `<tr><td>${esc(c.category)}</td><td class="n ${cls(-c.total)}">${num(c.total)}</td><td class="n">${pct(c.pct)}</td></tr>`).join('')}</table></details>
   ${paneStart('period', 'Par période')}<div class="scroll" style="max-height:420px;overflow-y:auto"><table><tr><th>Période</th><th class="n">Lissées</th><th class="n">Brutes</th>${SP.group === 'month' ? '<th class="n">Moy. 12 mois</th>' : ''}</tr>
   ${s.slice().reverse().map(x => `<tr><td>${x.period}${incompleteBubble(x.period, SP.group)}</td><td class="n">${num(x.spread)}</td><td class="n">${num(x.raw)}</td>${avgCell(x)}</tr>`).join('')}</table></div></details></div>
-  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.matrixGroup === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="scroll"><table><tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${cats.map(c => `<th class="n d">${esc(c)}</th>`).join('')}</tr>
+  <div class="title-row"><h3>Période × catégorie générale</h3><label>Regroupement<select id="matrixGroup" onchange="SP.matrixGroup=this.value;spending()">${GROUPINGS.map(([v, l]) => `<option value="${v}" ${SP.matrixGroup === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="inline"><input type="checkbox" id="zeroColumn" ${SP.zeroColumn ? 'checked' : ''} onchange="SP.zeroColumn=this.checked;spending()"> Colonne « ${NOT_IN_TOTAL} »</label></div><div class="scroll"><table><tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${cats.map(c => `<th class="n d">${esc(c)}</th>`).join('')}</tr>
   ${periods.slice().reverse().map(matrixRow).join('')}</table></div>`;
 }
 function toggleCat(c, included){

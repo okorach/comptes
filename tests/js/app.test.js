@@ -1230,6 +1230,41 @@ test('the total of a period of the matrix adds up the categories, without « Zer
   assert.equal(get('periodTotal')({Zero: {'2024-01': 5}}, '2024-01'), null);
 });
 
+test('the column « Zero » of the matrix has its own toggle: shown last even when left out of the chart, and it can be hidden', async () => {
+  const urls = [];
+  const matrix = {Zero: {'2024-01': -500}, Divers: {'2024-01': 10}};
+  const {ctx, els, get} = load(async url => {
+    if (url.includes('spending')) urls.push(url);
+    const exclude = new URL(url, 'http://x').searchParams.get('exclude');
+    const excluded = exclude === null ? ['Zero'] : exclude.split(',').filter(Boolean);   // the default of the server
+    const report = {categories: [{category: 'Divers', total: 10, pct: 1}], series: [{period: '2024-01', spread: 10, raw: 10, avg12: 10}], excluded, all_categories: ['Divers', 'Zero'],
+      matrix: Object.fromEntries(Object.entries(matrix).filter(([c]) => !excluded.includes(c)))};
+    return {json: async () => (url.includes('spending') ? report : url.includes('meta') ? {categories: [], master_currency: 'EUR'} : [])};
+  });
+  await settle();
+  urls.length = 0;
+  await ctx.spending();
+  let html = plain(els['#main'].innerHTML);
+  assert.deepEqual(urls, ['/api/spending?group=month&months=36', '/api/spending?group=month&months=36&exclude=']);   // the chart without Zero, the matrix with it
+  assert.match(html, /<input type="checkbox"  onchange="toggleCat\('Zero',this\.checked\)"/);   // its box in the page is not ticked
+  assert.match(html, /<input type="checkbox" id="zeroColumn" checked /);
+  assert.match(html, /<th class="n d">Divers<\/th><th class="n d">Zero<\/th><\/tr>/);
+  assert.match(html, /<td class="n total-col">10 €<\/td>/);
+  get('SP').zeroColumn = false;
+  urls.length = 0;
+  await ctx.spending();
+  html = els['#main'].innerHTML;
+  assert.equal(urls.length, 1);   // the matrix is then the one of the page
+  assert.doesNotMatch(html, /<th class="n d">Zero<\/th>/);
+  assert.doesNotMatch(html, /id="zeroColumn" checked/);
+});
+
+test('the matrix leaves out what the page leaves out, « Zero » following the toggle of its column', () => {
+  const left = load().get('matrixExclude');
+  assert.deepEqual([...left(['Salaire', 'Zero'], true)], ['Salaire']);
+  assert.deepEqual([...left(['Salaire'], false)], ['Salaire', 'Zero']);
+});
+
 test('the import preview lists the new entries (200 at most), escaped', async () => {
   const entries = Array.from({length: 250}, (_, i) => ({date: '2024-01-01', amount: i % 2 ? -5 : 5, description: i === 0 ? '<i>x</i>' : 'd' + i}));
   const {ctx, els, mk} = load(async () => ({json: async () => ({new: entries, duplicates: 3})}));
