@@ -188,12 +188,7 @@ async function spendingDetail(group, period, months, category){
   const names = [...new Set([...general.keys(), ...rows.map(t => t.subcategory)].filter(Boolean))].toSorted(tableCompare);
   const generalOf = t => general.get(t.fixed_category || t.subcategory) || '(sans catégorie)';
   const drawRow = t => detailRow(t, generalOf(t), category);
-  const summary = () => {
-    const moved = rows.filter(t => generalOf(t) !== category);
-    const left = r.total - moved.reduce((s, t) => s + t.counted, 0);
-    const gone = moved.length ? ' · ' + moved.length + (moved.length > 1 ? ' écritures déplacées' : ' écriture déplacée') + ' vers une autre catégorie générale' : '';
-    return 'Total : <b class="d">' + num(left) + '</b>' + gone;
-  };
+  const summary = () => detailSummary(r.total, rows.filter(t => generalOf(t) !== category));
   PICK = {rows, row: drawRow, names, changed: () => { $('#drill-total').innerHTML = summary(); }};
   pickerClose();
   $('#main').innerHTML = `<h2>Dépenses : <span class="d">${esc(category)}</span> · <span class="d">${esc(period)}</span></h2>
@@ -201,6 +196,14 @@ async function spendingDetail(group, period, months, category){
   <div id="drill-total">${summary()}</div>
   <div class="mut" style="font-size:12px;margin:4px 0">« Compté » est la part de l'écriture dans la période (différente du montant quand elle est lissée sur plusieurs mois). Pour changer une catégorie, taper la nouvelle dans sa case puis Entrée.</div>
   ${dataTable(DETAIL_COLUMNS, rows, drawRow, {noun: 'écritures', footer: detailFooter})}`;
+}
+/* What is left of the amount of the matrix, once the lines moved to another general category are taken out */
+function detailSummary(total, moved){
+  const left = total - moved.reduce((s, t) => s + t.counted, 0);
+  const text = 'Total : <b class="d">' + num(left) + '</b>';
+  if (!moved.length) return text;
+  const lines = moved.length > 1 ? ' écritures déplacées' : ' écriture déplacée';
+  return text + ' · ' + moved.length + lines + ' vers une autre catégorie générale';
 }
 const DETAIL_COLUMNS = [
   {label: 'Date', filter: 'range', input: 'date', value: t => t.date}, {label: 'Compte', filter: 'checks', value: t => t.account},
@@ -379,23 +382,35 @@ function pickerClose(){
   PICKER = null;
   $('#cat-pop').hidden = true;
 }
+/* Moves the highlight in the list (opened again if it was closed), around its ends */
+function pickerMove(input, step){
+  if (!PICKER) pickerOpen(input);
+  const n = PICKER.matches.length;
+  if (n) PICKER.on = PICKER.on < 0 && step < 0 ? n - 1 : (PICKER.on + step + n) % n;
+  pickerDraw();
+}
+/* Gives up what was typed */
+function pickerReset(input){
+  input.value = input.dataset.saved || '';
+  input.classList.toggle('invalid', false);
+  pickerClose();
+}
+/* Text typed in the field and not saved yet */
+const pickerTyped = input => !!input.value.trim() && !pickerUnchanged(input);
+/* Enter takes the highlighted category; so does Tab, which keeps its usual role while nothing is typed */
+const pickerAccepts = (event, input) => event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && pickerTyped(input));
 function pickerKey(event, input){
   const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
   if (step) {
     event.preventDefault();
-    if (!PICKER) pickerOpen(input);
-    const n = PICKER.matches.length;
-    if (n) PICKER.on = PICKER.on < 0 && step < 0 ? n - 1 : (PICKER.on + step + n) % n;
-    pickerDraw();
+    pickerMove(input, step);
   } else if (event.key === 'Escape') {
-    input.value = input.dataset.saved || '';
-    input.classList.toggle('invalid', false);
-    pickerClose();
-  } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey && input.value.trim() && !pickerUnchanged(input))) {
-    event.preventDefault();   // Tab keeps its usual role while nothing is typed
+    pickerReset(input);
+  } else if (pickerAccepts(event, input)) {
+    event.preventDefault();
     const name = PICKER?.matches[PICKER.on];
     if (name) void saveCategory(input, name, true);
-    else if (input.value.trim() && !pickerUnchanged(input)) input.classList.toggle('invalid', true);
+    else if (pickerTyped(input)) input.classList.toggle('invalid', true);
   }
 }
 /* Leaving the field: the category is saved when the text means one without doubt */
