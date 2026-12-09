@@ -101,6 +101,13 @@ class MultiCurrencyImportTest(unittest.TestCase):
         self.assertEqual([p["amount"] for p in self.parse("Yuh", {"currency": "EUR"}, text)], [105.0])
 
 
+class EmptyImportTest(unittest.TestCase):
+    def test_the_reason_a_file_gave_nothing_is_explained(self):
+        self.assertIn("autre compte", bi.empty_import_reason("BoursoBank", {"number": "00011122233"}))
+        self.assertIn("00011122233", bi.empty_import_reason("BoursoBank", {"number": "00011122233"}))
+        self.assertIn("Aucune écriture", bi.empty_import_reason("ING", {"number": None}))
+
+
 class DuplicateTest(unittest.TestCase):
     def setUp(self):
         self.con, self.path = make_db()

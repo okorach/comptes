@@ -228,6 +228,8 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.call("POST", "/api/account/Suisse/import", {"latest": True})["HTTP"], 400)      # no file yet
             with open(os.path.join(folder, "export-operations-1.csv"), "w", encoding="utf-8") as f:
                 f.write(head + '2026-11-20;2026-11-20;"CARTE 16/11/26 Daily";Daily;c;p;-4,30;;00011122233;"Compte";1.0;N\n')
+            other = base64.b64encode((head + '2026-11-20;2026-11-20;"X";X;c;p;-1,00;;99999;"Autre";1.0;N\n').encode()).decode()
+            self.assertEqual(self.call("POST", "/api/account/Suisse/import", {"filename": "a.csv", "data": other})["HTTP"], 400)   # another account
             res = self.call("POST", "/api/account/Suisse/import", {"latest": True})
             self.assertEqual((res["filename"], len(res["new"]), res["committed"]), ("export-operations-1.csv", 1, False))
             res = self.call("POST", "/api/account/Suisse/import", {"latest": True, "name": res["filename"], "commit": True})
