@@ -8,8 +8,8 @@ class EntryDefaultsTest(UsdDatabaseCase):
         super().setUp()
         self.con.executemany(
             "INSERT INTO accounts(id,bank,currency,type,mode) VALUES(?,?,?,?,?)",
-            [("AV", "B", "EUR", "Assurance Vie", "snapshot"), 
-             ("PER1", "B", "EUR", "PER", "snapshot"), ("PEE1", "B", "EUR", "PEE", "snapshot"), 
+            [("AV", "B", "EUR", "Assurance Vie", "snapshot"),
+             ("PER1", "B", "EUR", "PER", "snapshot"), ("PEE1", "B", "EUR", "PEE", "snapshot"),
              ("PEE2", "B", "EUR", "PEE", "static"), ("HPE", "B", "USD", "Actions", "shares"), ("NAT", "B", "EUR", "Actions", "shares")])
         self.con.commit()
 
