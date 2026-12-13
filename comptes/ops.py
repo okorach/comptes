@@ -56,13 +56,16 @@ def _decimal_text(x: float, min_decimals: int, max_decimals: int) -> str:
     return f"{whole},{fraction}" if fraction else whole
 
 
+BALANCE_TYPES = ("Assurance Vie", "PER", "PEE")   # the accounts whose entries are balances, written like those of a life insurance
+
+
 def _entry_defaults(con: sqlite3.Connection, acc: str, d: dict) -> dict:
     """What an entry of a life insurance (a balance) or of a share account (a price) gets when not given: the category, the description
     ("Delta Solde 2026-11-07", "Delta 2026-10-30: 1248,938 shares @ $28,86 / 1,11 (USD vers EUR)": the date is the one of the previous
     entry) and, for the shares, the number of shares of the previous entry. The price is the only thing the shares need. A new dict."""
     a = con.execute("SELECT type,mode,currency FROM accounts WHERE id=?", (acc,)).fetchone()
     kind = (a["type"], a["mode"])
-    if kind not in (("Assurance Vie", "snapshot"), ("Actions", "shares")):
+    if kind != ("Actions", "shares") and not (kind[1] == "snapshot" and kind[0] in BALANCE_TYPES):
         return d
     d = dict(d)
     previous = con.execute("SELECT date,qty FROM transactions WHERE account=? AND date<=? ORDER BY date DESC, id DESC LIMIT 1",
@@ -70,7 +73,7 @@ def _entry_defaults(con: sqlite3.Connection, acc: str, d: dict) -> dict:
     since = previous["date"] if previous else d["date"]
     if not (d.get("subcategory") or "").strip():
         d["subcategory"] = DEFAULT_CATEGORY
-    if kind[0] == "Assurance Vie":
+    if kind[1] == "snapshot":
         if not (d.get("description") or "").strip():
             d["description"] = f"Delta Solde {since}"
         return d

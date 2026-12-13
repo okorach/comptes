@@ -8,7 +8,9 @@ class EntryDefaultsTest(UsdDatabaseCase):
         super().setUp()
         self.con.executemany(
             "INSERT INTO accounts(id,bank,currency,type,mode) VALUES(?,?,?,?,?)",
-            [("AV", "B", "EUR", "Assurance Vie", "snapshot"), ("HPE", "B", "USD", "Actions", "shares"), ("NAT", "B", "EUR", "Actions", "shares")])
+            [("AV", "B", "EUR", "Assurance Vie", "snapshot"),
+             ("PER1", "B", "EUR", "PER", "snapshot"), ("PEE1", "B", "EUR", "PEE", "snapshot"),
+             ("PEE2", "B", "EUR", "PEE", "static"), ("HPE", "B", "USD", "Actions", "shares"), ("NAT", "B", "EUR", "Actions", "shares")])
         self.con.commit()
 
     def row(self, tid):
@@ -21,6 +23,15 @@ class EntryDefaultsTest(UsdDatabaseCase):
         self.assertEqual((second["subcategory"], second["description"]), ("Epargne", "Delta Solde 2026-10-30"))   # the date of the previous entry
         given = self.row(ops.add_transaction(self.con, "AV", {"date": "2026-11-13", "native_balance": "1200", "description": "Mine", "subcategory": "Impôts"}))
         self.assertEqual((given["subcategory"], given["description"]), ("Impôts", "Mine"))                    # what is given is kept
+
+    def test_per_and_pee_balances_are_written_like_those_of_a_life_insurance(self):
+        for account in ("PER1", "PEE1"):
+            row = self.row(ops.add_transaction(self.con, account, {"date": "2026-10-30", "native_balance": "500"}))
+            self.assertEqual((row["subcategory"], row["description"]), ("Epargne", "Delta Solde 2026-10-30"), account)
+        row = self.row(ops.add_transaction(self.con, "PER1", {"date": "2026-11-07", "native_balance": "1", "description": "Mine", "subcategory": "Impôts"}))
+        self.assertEqual((row["subcategory"], row["description"]), ("Impôts", "Mine"))
+        row = self.row(ops.add_transaction(self.con, "PEE2", {"date": "2026-10-30", "native_amount": "5"}))   # not a balance account
+        self.assertIsNone(row["description"])
 
     def test_shares_only_need_the_price(self):
         first = self.row(ops.add_transaction(self.con, "HPE", {"date": "2026-10-30", "qty": "1221,739", "price": "44.77"}))
