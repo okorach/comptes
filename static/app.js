@@ -650,7 +650,7 @@ async function account(id, msg = '', focus = null){
   $('#tx-' + focus)?.scrollIntoView?.({block: 'center'});
 }
 /* The life insurances (a balance) and the share accounts (a price): the category and the description of an entry are completed by the server */
-const isAutoEntry = a => (a.type === 'Assurance Vie' && a.mode === 'snapshot') || (a.type === 'Actions' && a.mode === 'shares');
+const isAutoEntry = a => (['Assurance Vie', 'PER', 'PEE'].includes(a.type) && a.mode === 'snapshot') || (a.type === 'Actions' && a.mode === 'shares');
 function resetForm(){
   EDIT = null; $('#form_title').textContent = 'Nouvelle écriture';
   ['f_amt', 'f_bal', 'f_px', 'f_desc', 'f_bud'].forEach(i => { if ($('#' + i)) $('#' + i).value = ''; });
