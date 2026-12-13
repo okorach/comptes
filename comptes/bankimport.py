@@ -299,6 +299,13 @@ def parse_generic(rows, currency=None):
     return out
 
 
+def empty_import_reason(bank, account):
+    """Why a file gave no line for the account"""
+    if bank == "BoursoBank":   # one file per account: the lines are recognised by the account number
+        return f"Le fichier exporté concerne un autre compte que le compte courant (aucune écriture du compte n° {account['number'] or '?'})"
+    return "Aucune écriture reconnue dans ce fichier : vérifiez qu'il s'agit bien de l'export de ce compte"
+
+
 def split_new(con, account_id, parsed):
     # (descriptions imported before the accents were repaired still match)
     existing = Counter((r[0], round(r[1] or 0.0, 2), fix_accents(r[2] or ""), r[3]) for r in con.execute(

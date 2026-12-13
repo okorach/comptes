@@ -182,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     content = base64.b64decode(d["data"])
                 parsed = bankimport.parse(bank, a, d["filename"], content, subs)
+                if not parsed:
+                    raise ValueError(bankimport.empty_import_reason(bank, a))
                 new, dup = bankimport.split_new(con, acc, parsed)
                 if d.get("commit"):
                     rates.ensure_for(con, acc, new)
