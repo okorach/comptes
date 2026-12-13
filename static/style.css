@@ -2,32 +2,32 @@
 @media(prefers-color-scheme:dark){:root{--bg:#0f111a;--surface:#181b27;--warn:#fb923c;--fg:#e8eaf3;--mut:#8f95ad;--line:#262a3b;--acc:#8b8bf5;--acc-soft:#23253d;--neg:#ff6b70;--pos:#3dd6c3;--pos-light:#7fe6d8;--card:#181b27;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 28px rgba(0,0,0,.28)}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;font:14px var(--font);background:var(--bg);color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased}
+body{margin:0;font:14px var(--font);background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}
 header{padding:10px 20px;border-bottom:1px solid var(--line);display:flex;gap:24px;align-items:baseline;flex-wrap:wrap}
-h1{font-size:18px;margin:0} h2{margin:8px 0;font-size:22px;font-weight:700;letter-spacing:-.01em;margin:0 0 14px} h3{margin:20px 0 6px;font-size:15px;font-weight:600;margin:22px 0 8px}
+h1{font-size:18px;margin:0} h2{margin:0 0 14px;font-size:22px;font-weight:700;letter-spacing:-.01em} h3{margin:22px 0 8px;font-size:15px;font-weight:600}
 nav{display:flex;flex-wrap:wrap;gap:0 16px}
 nav a{padding:4px 0;color:var(--mut);cursor:pointer;text-decoration:none}
 nav a.on{color:var(--acc);font-weight:600}
-main{padding:14px 20px;max-width:1250px;overflow-wrap:anywhere;max-width:1320px;padding:28px 32px 48px}
-table{border-collapse:collapse;width:100%} th,td{padding:4px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
-th{color:var(--mut);font-weight:600;white-space:nowrap;font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.neg{color:var(--neg)} .pos{color:var(--pos)} .mut{color:var(--mut)} .big{font-size:26px;font-weight:600;margin:2px 0 10px;font-size:30px;font-weight:700;letter-spacing:-.02em}
+main{padding:28px 32px 48px;max-width:1320px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%} th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:500;white-space:nowrap;font-size:12px;text-transform:uppercase;letter-spacing:.04em} td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.neg{color:var(--neg)} .pos{color:var(--pos)} .mut{color:var(--mut)} .big{font-size:30px;font-weight:700;margin:2px 0 10px;letter-spacing:-.02em}
 /* Roboto for what is fixed (labels, titles, buttons, filters); Roboto Condensed for what comes from the data (numbers, dates, accounts, categories...) */
 td,.d,.big,svg text,.chart-window,.chart-tip b,.chart-tip .mut{font-family:var(--font-data)}
 td.s,td a,td button{font-family:var(--font)}
-tr.total td{font-size:16px;font-weight:700;border-bottom:0;border-top:2px solid var(--line);border-top:1px solid var(--line);font-size:15px}
-tr.hl td{background:rgba(255,190,0,.28);background:rgba(255,190,0,.22)}
+tr.total td{font-size:15px;font-weight:700;border-bottom:0;border-top:1px solid var(--line)}
+tr.hl td{background:rgba(255,190,0,.22)}
 /* title of a block followed by its controls */
 .account-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 16px} .account-balance{text-align:right} .account-balance .big{margin-bottom:2px}
 .title-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-top:6px}
 /* Modal windows (static/modal.js) */
 .modal-back{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,18,24,.5);backdrop-filter:blur(2px);animation:modal-fade .15s ease-out}
-.modal{width:100%;max-width:440px;margin:0;padding:22px 22px 18px;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.35);animation:modal-pop .16s ease-out;border:0;border-radius:20px}
+.modal{width:100%;max-width:440px;margin:0;padding:22px 22px 18px;background:var(--bg);border:0;border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.35);animation:modal-pop .16s ease-out}
 .modal-head{display:flex;gap:14px;align-items:flex-start} .modal-text{flex:1;min-width:0}
 .modal-icon{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%}
 .modal-icon.danger,.modal-icon.error{background:rgba(185,28,28,.12);color:var(--neg)}
 .modal h2{margin:2px 0 6px;font-size:17px} .modal p{margin:0;color:var(--mut);line-height:1.5}
-.modal-name{margin-top:10px;padding:6px 10px;border-radius:6px;background:var(--card);border:1px solid var(--line);font-size:15px;font-weight:600;overflow-wrap:anywhere;border-radius:10px}
+.modal-name{margin-top:10px;padding:6px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .modal input{width:100%;margin-top:10px}
 .modal-icon.info{background:rgba(37,99,235,.12);color:var(--acc)} .modal-field{display:flex;flex-direction:column;gap:4px;margin-top:12px;color:var(--mut);font-size:13px} .modal-field input,.modal-field select{width:100%;margin-top:0;color:var(--fg)}
 .modal-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:22px}
@@ -42,30 +42,30 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .dup-pop{display:none;position:absolute;left:-6px;top:100%;z-index:6;padding:8px 10px;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.18);white-space:nowrap;text-align:left;font-size:13px;font-weight:400;cursor:default}
 .dup-pop button{display:block;margin-top:6px}.dup:hover .dup-pop,.dup:focus-within .dup-pop{display:block}
 .stale-dot{display:inline-block;width:9px;height:9px;margin-left:7px;border-radius:50%;background:var(--neg);vertical-align:middle;cursor:help;box-shadow:0 0 0 3px rgba(229,72,77,.15)}
-tr.closed{background:rgba(127,127,127,.14);background:rgba(127,127,127,.08)}  /* closed accounts, shown when « comptes ouverts seulement » is unticked */
+tr.closed{background:rgba(127,127,127,.08)}  /* closed accounts, shown when « comptes ouverts seulement » is unticked */
 tr.click{cursor:pointer} tr.click:hover{background:rgba(127,127,127,.1)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:8px 0}
 .row label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:2px}
-input,select,button{font:inherit;font-family:var(--font);padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--fg);padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);transition:border-color .15s,box-shadow .15s,background .15s}
-button{cursor:pointer;background:var(--card);background:var(--surface);font-weight:500} button.primary{background:var(--acc);color:#fff;border-color:var(--acc);background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 4px 12px rgba(91,91,214,.3)}
+input,select,button{font:inherit;font-family:var(--font);padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--fg);transition:border-color .15s,box-shadow .15s,background .15s}
+button{cursor:pointer;background:var(--surface);font-weight:500} button.primary{background:var(--acc);color:#fff;border-color:var(--acc);box-shadow:0 4px 12px rgba(91,91,214,.3)}
 .admin-pair{display:flex;flex-wrap:wrap;column-gap:14px;align-items:flex-start} .admin-pair>.card{flex:1 1 280px;min-width:0} .admin-pair>.card:last-child{flex:3 1 650px}  /* side by side, one above the other on a narrow window */
 .vsep{align-self:stretch;border-left:1px solid var(--line);margin:0 6px} .fx-details>summary{cursor:pointer;margin-top:8px}
 td.nw{white-space:nowrap}
 th.fit,td.fit{width:1%;white-space:nowrap}   /* a column as narrow as its title (and its content) needs */  /* a date never wraps: the description is the column that gives way */
 td.actions{white-space:nowrap;width:1%}  /* the two icons of a row stay on one line */
-button.icon{border:0;background:none;color:var(--mut);padding:3px 5px;line-height:0;border-radius:4px} button.icon:hover{color:var(--acc);background:rgba(127,127,127,.12);background:var(--acc-soft)}
+button.icon{border:0;background:none;color:var(--mut);padding:3px 5px;line-height:0;border-radius:4px} button.icon:hover{color:var(--acc);background:var(--acc-soft)}
 button.link{border:0;background:none;color:var(--acc);padding:0 4px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;background:var(--surface);border:0;border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 22px;margin:16px 0}
-.scroll{overflow-x:auto} .chips label{display:inline-flex;flex-direction:row;gap:4px;margin-right:10px;color:var(--fg);padding:3px 10px;margin-right:6px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow)}
+.card{background:var(--surface);border:0;border-radius:var(--radius);padding:18px 22px;margin:16px 0;box-shadow:var(--shadow)}
+.scroll{overflow-x:auto} .chips label{display:inline-flex;flex-direction:row;gap:4px;margin-right:6px;color:var(--fg);padding:3px 10px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow)}
 .err{color:var(--neg);margin:6px 0} .ok{color:var(--pos)}
 svg text{fill:currentColor}
 .chart-range{position:relative;height:22px;margin-top:2px}
-.chart-range::before{content:"";position:absolute;left:0;right:0;top:50%;height:3px;margin-top:-1.5px;background:var(--line);border-radius:2px;height:4px;border-radius:4px}
+.chart-range::before{content:"";position:absolute;left:0;right:0;top:50%;height:4px;margin-top:-1.5px;background:var(--line);border-radius:4px}
 .chart-range input{position:absolute;left:0;top:0;width:100%;height:22px;margin:0;padding:0;border:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
 .chart-range input::-webkit-slider-runnable-track{background:none}
 .chart-range input::-moz-range-track{background:none}
-.chart-range input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:14px;height:14px;border-radius:50%;background:var(--acc);border:2px solid var(--bg);box-shadow:0 0 0 1px var(--acc);cursor:ew-resize;width:16px;height:16px;background:var(--surface);border:3px solid var(--acc);box-shadow:0 2px 6px rgba(91,91,214,.35)}
-.chart-range input::-moz-range-thumb{pointer-events:auto;width:10px;height:10px;border-radius:50%;background:var(--acc);border:2px solid var(--bg);box-shadow:0 0 0 1px var(--acc);cursor:ew-resize;width:10px;height:10px;background:var(--surface);border:3px solid var(--acc)}
+.chart-range input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:16px;height:16px;border-radius:50%;background:var(--surface);border:3px solid var(--acc);box-shadow:0 2px 6px rgba(91,91,214,.35);cursor:ew-resize}
+.chart-range input::-moz-range-thumb{pointer-events:auto;width:10px;height:10px;border-radius:50%;background:var(--surface);border:3px solid var(--acc);box-shadow:0 0 0 1px var(--acc);cursor:ew-resize}
 .chart-legend{font-size:12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .chart-window{font-variant-numeric:tabular-nums}
 .chart-wrap{position:relative}
@@ -78,7 +78,7 @@ svg text{fill:currentColor}
 .data tr.filters th{padding:2px 8px 6px;font-weight:400} .data tr.filters input,.data tr.filters select{width:100%;min-width:60px;max-width:180px;padding:2px 4px;font-size:12px}
 
 /* ---- responsive layout: the panes of a page sit side by side when there is room, one under the other otherwise */
-details.pane>summary{cursor:pointer;list-style-position:inside;margin:20px 0 6px;margin:0 0 4px;padding:2px 0} details.pane>summary h3{display:inline;margin:0}
+details.pane>summary{cursor:pointer;list-style-position:inside;margin:0 0 4px;padding:2px 0} details.pane>summary h3{display:inline;margin:0}
 .pane{flex:1;min-width:min(260px,100%)}
 /* Account page: transactions on the left, yields then deposits on the right; when there is no room for that, the yields come first,
    then the transactions, and the deposits stay at the bottom of the page */
@@ -119,7 +119,7 @@ a.drill{color:inherit;text-decoration:none} a.drill:hover,a.drill:focus-visible{
 .data td.cat input.cat-inline{width:170px} a.tx-link{color:var(--acc)} td.total-col{font-weight:600}
 table.balances{width:auto;margin:0 0 6px auto}
 #cat-pop{position:fixed;z-index:30;min-width:200px;max-width:min(320px,calc(100vw - 16px));max-height:260px;overflow-y:auto;padding:4px 0;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.2);font-size:13px}
-#cat-pop[hidden]{display:none} #cat-pop>*{display:block;width:100%;padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #cat-pop .cat-opt{border:0;border-radius:0;background:none;text-align:left;cursor:pointer} #cat-pop .cat-opt:hover,#cat-pop .cat-opt.on{background:var(--acc);color:var(--bg);background:var(--acc-soft);color:var(--acc)}
+#cat-pop[hidden]{display:none} #cat-pop>*{display:block;width:100%;padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} #cat-pop .cat-opt{border:0;border-radius:0;background:none;text-align:left;cursor:pointer} #cat-pop .cat-opt:hover,#cat-pop .cat-opt.on{background:var(--acc-soft);color:var(--acc)}
 .table-count{display:flex;align-items:center;gap:12px;flex-wrap:wrap} button.clear-filters{padding:2px 8px;font-size:12px}
 /* ---- modern look: new components of the sidebar layout (the rules that refine existing ones are merged above) */
 .shell{display:grid;grid-template-columns:var(--side) minmax(0,1fr);min-height:100vh}
