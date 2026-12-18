@@ -634,7 +634,7 @@ async function account(id, msg = '', focus = null){
   ${a.mode === 'multi' ? balancesPanel(info.balances, a.currency) : ''}
   <div class="row">${focus ? '<button onclick="location.hash=\'#/search\'">← Retour à la recherche</button>' : '<button onclick="location.hash=\'#/\'">← Retour</button>'}
   <label>Catégorie par défaut<select id="a_defcat" onchange="setDefaultCategory('${jsq(a.id)}')">${categoryOptions(fixed)}</select></label>
-  ${a.mode === 'shares' ? tickerControls(a) : ''}
+  ${tickerControls(a)}
   <button onclick="${a.status === 'Open' ? 'askCloseAccount' : 'reopenAccount'}('${jsq(a.id)}')">${a.status === 'Open' ? 'Clôturer' : 'Rouvrir'} le compte</button>
   <a href="/api/account/${enc(a.id)}/export.csv"><button>Exporter CSV</button></a>
   <button class="danger" onclick="askDeleteAccount('${jsq(a.id)}')">Supprimer le compte</button>
@@ -686,7 +686,7 @@ async function delTx(tid, id){
   if (ok) { await api('transaction/' + tid, 'DELETE'); await account(id, 'Écriture supprimée'); }
 }
 /* Share accounts: the ticker the prices are retrieved with (every week, automatically), and a button to do it now */
-const tickerControls = a => `<label title="Les cours sont récupérés sur Internet chaque semaine, sans intervention">Symbole boursier<input id="a_ticker" size="8" value="${esc(a.ticker || '')}" placeholder="ex. HPE" onchange="setTicker('${jsq(a.id)}')"></label>`
+const tickerControls = a => a.mode !== 'shares' ? '' : `<label title="Les cours sont récupérés sur Internet chaque semaine, sans intervention">Symbole boursier<input id="a_ticker" size="8" value="${esc(a.ticker || '')}" placeholder="ex. HPE" onchange="setTicker('${jsq(a.id)}')"></label>`
   + (a.ticker ? `<button title="Récupère maintenant les cours de la semaine" onclick="refreshPrices('${jsq(a.id)}')">Actualiser les cours</button>` : '');
 async function setTicker(id){ await api('account/' + enc(id), 'PUT', {ticker: $('#a_ticker').value}); await account(id); }
 async function refreshPrices(id){
