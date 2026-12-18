@@ -213,8 +213,10 @@ function yieldBars(items){
   const bar = (item, i) => {
     const v = values[i], x = i * step + step * .18, w = step * .64, top = Math.min(y(v), y(0)), cx = x + w / 2;
     const text = item.value == null ? '–' : formatNumber(v, 1) + ' %';
-    const rect = item.value == null ? '' : `<rect x="${x}" y="${top}" width="${w}" height="${Math.max(Math.abs(y(v) - y(0)), 1)}" rx="3" fill="${v < 0 ? 'var(--neg)' : 'var(--acc)'}"/>`;
-    return `<g><title>${esc(item.label)} : ${text}</title>${rect}<text x="${cx}" y="${v < 0 ? y(v) + 12 : top - 5}" text-anchor="middle" font-size="11">${text}</text>`
+    const fill = v < 0 ? 'var(--neg)' : 'var(--acc)';
+    const rect = item.value == null ? '' : `<rect x="${x}" y="${top}" width="${w}" height="${Math.max(Math.abs(y(v) - y(0)), 1)}" rx="3" fill="${fill}"/>`;
+    const valueY = v < 0 ? y(v) + 12 : top - 5;
+    return `<g><title>${esc(item.label)} : ${text}</title>${rect}<text x="${cx}" y="${valueY}" text-anchor="middle" font-size="11">${text}</text>`
       + `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" opacity=".7">${esc(yieldLabel(item.label))}</text></g>`;
   };
   return `<svg class="yield-bars" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Rendements">`
