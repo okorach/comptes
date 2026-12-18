@@ -27,7 +27,7 @@ function load(fetchImpl) {
   const els = {}, listeners = {};
   const mk = id => els[id] || (els[id] = makeElement());
   const ctx = {
-    console, URL, setTimeout, Uint8Array, Math, Number, Set, Object, JSON, Date, Array, String, RegExp, Error,
+    console, URL, URLSearchParams, setTimeout, Uint8Array, Math, Number, Set, Object, JSON, Date, Array, String, RegExp, Error,
     encodeURIComponent, decodeURIComponent,
     btoa: s => Buffer.from(s, 'binary').toString('base64'),
     fetch: fetchImpl || (async () => ({json: async () => ({})})),

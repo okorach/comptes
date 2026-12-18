@@ -72,6 +72,28 @@ class BudgetTest(unittest.TestCase):
                         found = budget.details(self.con, group, period, category, months, today=today)
                         self.assertAlmostEqual(found["total"], amount, msg=(group, months, category, period))
 
+    def test_details_of_a_range_of_periods_and_of_all_the_categories(self):
+        today = dt.date(2024, 3, 31)
+        ops.add_transaction(self.con, "Courant", {"date": "2024-02-03", "native_amount": "-12.5"})   # no category
+        report = budget.report(self.con, "month", 3, today=today)
+        total = lambda period, **kw: budget.details(self.con, "month", period, "*", 3, today=today, **kw)["total"]
+        for row in report["series"]:   # the amounts of the table by period: the transactions of the period, but the categories left out
+            self.assertAlmostEqual(total(row["period"], exclude=report["excluded"]), row["spread"], msg=row["period"])
+        for category in report["categories"]:   # the total of a category over the periods shown
+            found = budget.details(self.con, "month", "2024-01..2024-03", category["category"], 3, today=today)
+            self.assertAlmostEqual(found["total"], category["total"], msg=category["category"])
+        self.assertEqual(budget.period_bounds("2024-T2"), ("2024-04", "2024-06"))
+        self.assertEqual(budget.period_bounds("2023-11..2024-T1"), ("2023-11", "2024-03"))
+
+    def test_details_of_the_raw_amounts(self):
+        today = dt.date(2024, 3, 31)
+        report = budget.report(self.con, "month", 3, exclude=(), today=today)
+        for row in report["series"]:
+            found = budget.details(self.con, "month", row["period"], "*", 3, today=today, raw=True)
+            self.assertAlmostEqual(found["total"], row["raw"], msg=row["period"])
+        february = budget.details(self.con, "month", "2024-02", "*", 3, today=today, raw=True)
+        self.assertEqual(february["transactions"], [])   # the parts of a spread transaction after the first have nothing raw
+
     def test_details_tell_when_the_account_imposes_its_category(self):
         today = dt.date(2024, 3, 31)
         plain = budget.details(self.con, "month", "2024-01", "Divers", 3, today=today)
