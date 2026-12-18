@@ -75,7 +75,8 @@ def fetch_prices(ticker: str, start: dt.date, end: dt.date) -> tuple[str, dict[s
 def _add(con: sqlite3.Connection, acc: str, saturday: dt.date, series: dict[str, float], qty: float | None = None) -> int:
     """The entry of a Saturday: the last closing price up to that day, the number of shares of the previous entry (or `qty`).
     1 if it was written, 0 when there is no price or no number of shares to apply it to."""
-    days = [d for d in series if d <= saturday.isoformat() and d >= (saturday - dt.timedelta(days=6)).isoformat()]
+    first, last = (saturday - dt.timedelta(days=6)).isoformat(), saturday.isoformat()
+    days = [d for d in series if first <= d <= last]
     if not days:   # the market was closed all the week
         return 0
     entry = {"date": saturday.isoformat(), "price": series[max(days)]}
