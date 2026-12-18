@@ -158,6 +158,7 @@ class Handler(BaseHTTPRequestHandler):
                 it = con.execute("SELECT * FROM interests WHERE account=?", (acc,)).fetchone()
                 balances = calc.currency_balances(con, acc) if a["mode"] == "multi" else None
                 return {"account": dict(a), "deposits": [dict(r) for r in dep], "interests": dict(it) if it else None, "balances": balances,
+                        "yields": interest.yield_report(con, acc) if interest.has_interests(a["type"]) else None,
                         "import_format": bankimport.import_format(a["bank"]), "latest_export": a["bank"] in bankimport.EXPORT_FILES,
                         "import_formats": [*bankimport.BANK_FORMATS, bankimport.GENERIC_FORMAT]}
             if sub == "prices" and m == "POST":   # the prices of the ticker, now

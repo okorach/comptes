@@ -201,4 +201,25 @@ function drawChart(labels, series, opt = {}){
   return `<div id="chart-${id}"><div class="chart-scroll"><div class="chart-body">${wrap}${chartControls(c, id)}</div></div>` +
     `<div class="mut chart-legend"><span>${leg}</span>${win}</div></div>`;
 }
+/* Bars of yields (items: [{label, value}], a value is a rate, null when unknown): one chart that is as wide as its container.
+   A bar is blue when positive, red when negative; the value is written above (below when negative) and the period under the chart. */
+const YIELD_SHORT = {'365 jours': '365 j', 'Depuis le début': 'Début'};
+const yieldLabel = label => YIELD_SHORT[label] ?? label.replace(' (en cours)', '*').replace(/ ans?$/, ' a');
+function yieldBars(items){
+  const W = 420, H = 210, T = 22, B = 30, step = W / Math.max(items.length, 1);
+  const values = items.map(i => i.value == null ? 0 : i.value * 100);
+  const hi = Math.max(0, ...values), lo = Math.min(0, ...values), span = (hi - lo) || 1;
+  const y = v => T + (hi - v) / span * (H - T - B);
+  const bar = (item, i) => {
+    const v = values[i], x = i * step + step * .18, w = step * .64, top = Math.min(y(v), y(0)), cx = x + w / 2;
+    const text = item.value == null ? '–' : formatNumber(v, 1) + ' %';
+    const fill = v < 0 ? 'var(--neg)' : 'var(--acc)';
+    const rect = item.value == null ? '' : `<rect x="${x}" y="${top}" width="${w}" height="${Math.max(Math.abs(y(v) - y(0)), 1)}" rx="3" fill="${fill}"/>`;
+    const valueY = v < 0 ? y(v) + 12 : top - 5;
+    return `<g><title>${esc(item.label)} : ${text}</title>${rect}<text x="${cx}" y="${valueY}" text-anchor="middle" font-size="11">${text}</text>`
+      + `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" opacity=".7">${esc(yieldLabel(item.label))}</text></g>`;
+  };
+  return `<svg class="yield-bars" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Rendements">`
+    + `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="currentColor" opacity=".25"/>${items.map(bar).join('')}</svg>`;
+}
 if (typeof module !== 'undefined') module.exports = {niceTicks, niceStep, fmtTick};

@@ -178,3 +178,50 @@ class NativeInterestTest(unittest.TestCase):
         finally:
             con.close()
             os.remove(path)
+
+
+class YieldReportTest(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 31)
+
+    def setUp(self):
+        self.con, self.path = make_db()
+        self.con.execute("INSERT INTO fx_rates VALUES('USD','2018-01-01',1.25)")
+        self.con.execute("UPDATE accounts SET tax=0.25 WHERE id='Epargne'")
+        for year in range(2019, 2027):   # 5 % a year, the balance of the end of the year, after one deposit of 1000 on 2019-01-01
+            ops.add_transaction(self.con, "Epargne", {"date": f"{year}-12-31", "native_balance": str(round(1000 * 1.05 ** (year - 2018), 6))})
+        ops.add_deposit(self.con, "Epargne", "2018-12-31", "1000")
+        self.con.commit()
+
+    def tearDown(self):
+        self.con.close()
+        os.remove(self.path)
+
+    def test_gross_and_net_for_calendar_years_and_averages(self):
+        report = interest.yield_report(self.con, "Epargne", self.NOW)
+        gross, net = report["values"]["master"]["gross"], report["values"]["master"]["net"]
+        for key in ("c1", "c2", "c5", "y1", "y3", "y_all"):
+            self.assertAlmostEqual(gross[key], 0.05, places=2, msg=key)
+            self.assertAlmostEqual(net[key], 0.05 * 0.75, places=2, msg=key)
+        self.assertIsNone(report["values"]["native"])
+        self.assertEqual((report["foreign"], report["tax"], report["master"]), (False, 0.25, "EUR"))
+
+    def test_the_periods_are_named_for_the_chart(self):
+        report = interest.yield_report(self.con, "Epargne", self.NOW)
+        self.assertEqual([y["label"] for y in report["years"]], ["365 jours", "2026 (en cours)", "2025", "2024", "2023", "2022", "2021"])
+        self.assertEqual([a["label"] for a in report["averages"]], ["1 an", "2 ans", "3 ans", "4 ans", "5 ans", "8 ans", "Depuis le début"])
+
+    def test_a_period_before_the_first_deposit_has_no_rate(self):
+        self.assertIsNone(interest.yield_report(self.con, "Epargne", dt.datetime(2024, 12, 31))["values"]["master"]["gross"]["y8"])   # 6 years old
+        self.assertIsNone(interest.yield_report(self.con, "Epargne", dt.datetime(2020, 12, 31))["values"]["master"]["gross"]["c5"])
+
+    def test_an_account_in_a_foreign_currency_also_has_its_own_yields(self):
+        self.con.execute("UPDATE accounts SET currency='USD' WHERE id='Epargne'")
+        self.con.commit()
+        calc.recompute_account(self.con, "Epargne")
+        report = interest.yield_report(self.con, "Epargne", self.NOW)
+        self.assertTrue(report["foreign"])
+        self.assertAlmostEqual(report["values"]["native"]["gross"]["c2"], 0.05, places=2)
+
+    def test_an_account_without_deposit(self):
+        report = interest.yield_report(self.con, "Courant", self.NOW)
+        self.assertTrue(all(v is None for v in report["values"]["master"]["gross"].values()))

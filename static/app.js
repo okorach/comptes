@@ -392,20 +392,37 @@ const INTEREST_COLUMNS = [
   ...INTEREST_PERIODS.map(([label, key]) => ({label, num: true, filter: false, value: r => r[key]})),
 ];
 
-function interestsTable(interests, currency){
-  if (!interests) return '<div class="mut">Pas encore calculé</div>';
-  const rows = INTEREST_PERIODS.map(([l, k]) => `<tr><td class="s">${l}</td><td class="n">${rateHtml(interests[k], interests[NATIVE_KEY[k]], currency)}</td></tr>`).join('');
-  return `<table>${rows}</table>`;
-}
 function depositRow(d, aid){
   const del = `delDep(${Number(d.id)},'${jsq(aid)}')`;
   return `<tr><td>${esc(d.date)}</td><td class="n">${num(d.amount_main)}</td><td class="s actions">${iconButton('trash', 'Supprimer', del)}</td></tr>`;
 }
 /* Layout of an account page (CSS grid): wide screen = transactions on the left, yields then deposits on the right;
    stacked = yields, transactions, then deposits at the bottom of the page */
-function yieldsPanel(info, a){
-  return `<div class="g-yields"><h3>Rendements nets</h3>${interestsTable(info.interests, a.currency)}
-  <button onclick="recalcOne('${jsq(a.id)}')">Recalculer</button></div>`;
+/* One chart and one table of the yields of the account, with one set of toggles: net or gross, by year or average up to today and,
+   for an account in another currency than the one of the application, in the one or in the other */
+let YV = {tax: 'net', mode: 'averages', cur: 'master'}, YDATA = null;
+const YIELD_TOGGLES = {tax: [['net', 'Net'], ['gross', 'Brut']], mode: [['years', 'Par année'], ['averages', 'Cumul']]};   // [off, on] of a switch
+function yieldItems(d, v){
+  const values = d.values[v.cur === 'native' && d.values.native ? 'native' : 'master'][v.tax];
+  return d[v.mode].map(p => ({label: p.label, value: values[p.key]}));
+}
+/* A rounded switch: the first choice when off, the second when on; the title tells the two, the chosen one in bold */
+function yieldToggle(name, [[off, offLabel], [on, onLabel]]){
+  const mark = (key, label) => `<span class="${key === YV[name] ? 'on' : ''}">${esc(label)}</span>`;
+  return `<label class="sw-row" title="${esc(offLabel)} / ${esc(onLabel)}"><span class="sw-title">${mark(off, offLabel)} / ${mark(on, onLabel)}</span>`
+    + `<span class="sw"><input type="checkbox" role="switch" aria-label="${esc(offLabel)} / ${esc(onLabel)}" ${YV[name] === on ? 'checked' : ''} onchange="setYield('${name}', this.checked ? '${on}' : '${off}')"><i></i></span></label>`;
+}
+function yieldsHtml(d){
+  if (!d) return '<div class="mut">Pas encore calculé</div>';
+  const items = yieldItems(d, YV), currencies = [['master', sym(d.master)], ['native', sym(d.currency)]];
+  const rows = items.map(i => `<tr><td class="s">${esc(i.label)}</td><td class="n ${negPct(i.value) ? 'neg' : ''}">${pct(i.value)}</td></tr>`).join('');
+  return `<div class="row yield-toggles">${yieldToggle('tax', YIELD_TOGGLES.tax)}${yieldToggle('mode', YIELD_TOGGLES.mode)}${d.foreign ? yieldToggle('cur', currencies) : ''}</div>`
+    + `${yieldBars(items)}<table>${rows}</table>`;
+}
+function setYield(name, value){ YV = {...YV, [name]: value}; $('#yields').innerHTML = yieldsHtml(YDATA); }
+function yieldsPanel(info){
+  YDATA = info.yields;
+  return `<div class="g-yields"><h3>Rendements</h3><div id="yields">${yieldsHtml(YDATA)}</div></div>`;
 }
 function depositsPanel(info, a, cur){
   return `<div class="g-deposits"><h3>Versements</h3><div class="row"><label>Date<input type="date" id="d_date" value="${new Date().toISOString().slice(0, 10)}"></label><label>Montant (${cur})<input id="d_amt" size="10"></label><button onclick="addDep('${jsq(a.id)}')">Ajouter</button></div>
@@ -645,7 +662,7 @@ async function account(id, msg = '', focus = null){
   ${a.in_budget ? '<label>Lissage (mois)<input id="f_bud" size="4" placeholder="vide"></label>' : ''}
   <button class="primary" onclick="saveTx('${jsq(a.id)}')">Enregistrer</button><button onclick="resetForm()">Annuler</button></div><div id="form_err" class="err"></div></div>
   <div class="account-grid ${hasDep ? '' : 'solo'}"><div class="g-tx">${dataTable(columns, tr, drawRow, {noun: 'écritures'})}</div>
-  ${hasDep ? yieldsPanel(info, a) + depositsPanel(info, a, cur) : ''}</div>`;
+  ${hasDep ? yieldsPanel(info) + depositsPanel(info, a, cur) : ''}</div>`;
   EDIT = null;
   $('#f_px')?.focus?.();   // shares: the price is what is typed
   $('#tx-' + focus)?.scrollIntoView?.({block: 'center'});
@@ -729,7 +746,6 @@ async function askDeleteAccount(id){
     location.hash = '#/';
   } catch (e) { await errorDialog(e.message, 'Suppression impossible'); }
 }
-async function recalcOne(id){ await api('interests/recalc', 'POST', {account: id}); await account(id, 'Rendements recalculés'); }
 async function addDep(id){ try { await api('account/' + enc(id) + '/deposits', 'POST', {date: $('#d_date').value, amount: $('#d_amt').value}); await account(id, 'Versement ajouté'); } catch (e) { await errorDialog(e.message); } }
 async function delDep(did, id){
   const ok = await confirmDialog({title: 'Supprimer le versement ?', message: 'Ce versement sera définitivement supprimé.', confirmLabel: 'Supprimer'});
