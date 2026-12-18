@@ -42,10 +42,11 @@ NATIVE_INTEREST_COLUMNS = ("n1", "n2", "n3", "n4", "n5", "n8", "n_all")
 LATER_PERIODS = ("y2", "y4")   # periods added later: the yields stored before do not have them
 # Columns introduced after the first version of the database: table -> {column: definition}
 ADDED_COLUMNS = {
-    "accounts": {"default_category": "TEXT"},   # when set, every transaction of the account is in this category
+    "accounts": {"default_category": "TEXT", "ticker": "TEXT"},   # ticker: where a share account gets its prices
     "interests": dict.fromkeys(LATER_PERIODS + NATIVE_INTEREST_COLUMNS, "REAL"),
     "transactions": {"fx_currency": "TEXT", "fx_amount": "REAL", "fx_auto": "INTEGER DEFAULT 0",
-                     "not_duplicate": "INTEGER DEFAULT 0", "currency": "TEXT", "account_balance": "REAL"},
+                     "not_duplicate": "INTEGER DEFAULT 0", "currency": "TEXT", "account_balance": "REAL",
+                     "auto_price": "INTEGER DEFAULT 0"},   # a share price retrieved from the internet, not typed
 }
 
 
