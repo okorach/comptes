@@ -95,31 +95,50 @@ def _entry_defaults(con: sqlite3.Connection, acc: str, d: dict) -> dict:
     return d
 
 
+def _retarget_shares(con: sqlite3.Connection, acc: str, tid: int, date: str, old_qty: float | None, new_qty: float | None) -> None:
+    """A new number of shares holds until the next change: the entries after this one that still have the previous number
+    (up to the first that has another one, which is a change made on purpose) get the new one."""
+    if old_qty is None or new_qty is None or abs(old_qty - new_qty) < 1e-9:
+        return
+    for r in con.execute("SELECT id,qty FROM transactions WHERE account=? AND (date>? OR (date=? AND id>?)) ORDER BY date,id",
+                         (acc, date, date, tid)).fetchall():
+        if r["qty"] is None or abs(r["qty"] - old_qty) >= 1e-9:
+            break
+        con.execute("UPDATE transactions SET qty=? WHERE id=?", (new_qty, r["id"]))
+
+
 def add_transaction(con, acc, d):
     d = _entry_defaults(con, acc, d)
     fx_cur, fx_amt, fx_auto = _original_amount(con, acc, d)
     currency = _transaction_currency(con, acc, d)
+    mode = con.execute("SELECT mode FROM accounts WHERE id=?", (acc,)).fetchone()["mode"]
+    before = con.execute("SELECT qty FROM transactions WHERE account=? AND date<=? AND qty IS NOT NULL ORDER BY date DESC, id DESC LIMIT 1",
+                         (acc, d["date"])).fetchone() if mode == "shares" else None
     cur = con.execute(
         "INSERT INTO transactions(account,date,native_amount,native_balance,description,subcategory,in_budget,qty,price,"
         "fx_currency,fx_amount,fx_auto,currency) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (acc, d["date"], _f(d.get("native_amount")), _f(d.get("native_balance")), d.get("description"),
          d.get("subcategory") or None, _f(d.get("in_budget")), _f(d.get("qty")), _f(d.get("price")), fx_cur, fx_amt, fx_auto, currency))
+    if before:
+        _retarget_shares(con, acc, cur.lastrowid, d["date"], before["qty"], _f(d.get("qty")))
     calc.recompute_account(con, acc)
     con.commit()
     return cur.lastrowid
 
 
 def update_transaction(con, tid, d):
-    row = con.execute("SELECT account,currency FROM transactions WHERE id=?", (tid,)).fetchone()
+    row = con.execute("SELECT t.account,t.currency,t.qty,a.mode FROM transactions t JOIN accounts a ON a.id=t.account WHERE t.id=?", (tid,)).fetchone()
     if not row:
         return False
     fx_cur, fx_amt, fx_auto = _original_amount(con, row["account"], d)
     currency = _transaction_currency(con, row["account"], d, row["currency"])
     con.execute(
         "UPDATE transactions SET date=?,native_amount=?,native_balance=?,description=?,subcategory=?,"
-        "in_budget=?,qty=?,price=?,fx_currency=?,fx_amount=?,fx_auto=?,currency=?,not_duplicate=0 WHERE id=?",
+        "in_budget=?,qty=?,price=?,fx_currency=?,fx_amount=?,fx_auto=?,currency=?,not_duplicate=0,auto_price=0 WHERE id=?",
         (d["date"], _f(d.get("native_amount")), _f(d.get("native_balance")), d.get("description"),
          d.get("subcategory") or None, _f(d.get("in_budget")), _f(d.get("qty")), _f(d.get("price")), fx_cur, fx_amt, fx_auto, currency, tid))
+    if row["mode"] == "shares":
+        _retarget_shares(con, row["account"], tid, d["date"], row["qty"], _f(d.get("qty")))
     calc.recompute_account(con, row["account"])
     con.commit()
     return True
@@ -245,6 +264,18 @@ def set_number_format(con: sqlite3.Connection, decimal: str, thousands: str) -> 
             raise ValueError("Les séparateurs décimal et des milliers doivent être différents")
     con.execute("INSERT OR REPLACE INTO params VALUES('decimal_separator',?)", (decimal,))
     con.execute("INSERT OR REPLACE INTO params VALUES('thousands_separator',?)", (thousands,))
+    con.commit()
+
+
+def set_ticker(con: sqlite3.Connection, acc: str, ticker: str | None) -> None:
+    """Sets the ticker a share account gets its prices from (empty: none). ValueError when it is not a share account or not a ticker."""
+    ticker = (ticker or "").strip().upper()
+    mode = con.execute("SELECT mode FROM accounts WHERE id=?", (acc,)).fetchone()["mode"]
+    if ticker and mode != "shares":
+        raise ValueError("Seuls les comptes d'actions ont un symbole boursier")
+    if ticker and not re.fullmatch(r"[A-Z0-9.^=-]{1,15}", ticker):
+        raise ValueError(f"Symbole boursier invalide : {ticker}")
+    con.execute("UPDATE accounts SET ticker=? WHERE id=?", (ticker or None, acc))
     con.commit()
 
 

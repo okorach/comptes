@@ -3,7 +3,7 @@ import base64, contextlib, csv, io, json, os, re, sys, mimetypes, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 from .db import connect, DEFAULT_DB
-from . import calc, ops, budget, interest, bankimport, rates, search
+from . import calc, ops, budget, interest, bankimport, rates, search, shareprices
 
 EXPORT_VALIDITY = 30 * 60   # seconds: an account is only deleted after an export of its transactions, made in the last 30 minutes
 EXPORTED: dict[str, tuple[float, int, int]] = {}   # account -> (when, number of transactions, number of deposits) at its last CSV export
@@ -152,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                     d = self._body()
                     if "status" in d: ops.set_status(con, acc, d["status"])
                     if "default_category" in d: ops.set_default_category(con, acc, d["default_category"])
+                    if "ticker" in d: ops.set_ticker(con, acc, d["ticker"])
                     return {"ok": True}
                 dep = con.execute("SELECT * FROM deposits WHERE account=? ORDER BY date DESC", (acc,)).fetchall()
                 it = con.execute("SELECT * FROM interests WHERE account=?", (acc,)).fetchone()
@@ -159,6 +160,14 @@ class Handler(BaseHTTPRequestHandler):
                 return {"account": dict(a), "deposits": [dict(r) for r in dep], "interests": dict(it) if it else None, "balances": balances,
                         "import_format": bankimport.import_format(a["bank"]), "latest_export": a["bank"] in bankimport.EXPORT_FILES,
                         "import_formats": [*bankimport.BANK_FORMATS, bankimport.GENERIC_FORMAT]}
+            if sub == "prices" and m == "POST":   # the prices of the ticker, now
+                try:
+                    added = shareprices.update_account(con, acc)
+                except shareprices.PricesError as e:
+                    raise ValueError(f"Cours non mis à jour : {e}") from e
+                except OSError as e:
+                    raise ValueError("Pas de connexion Internet : cours non mis à jour") from e
+                return {"added": added}
             if sub == "transactions":
                 if m == "POST":
                     d = self._body()
@@ -249,6 +258,7 @@ def main():
     with contextlib.closing(connect(db)) as con:
         interest.recalc_outdated(con)  # yields not computed today: the account pages show them as stored
     rates.update_in_background(db)  # missing exchange rates, if the internet is reachable
+    shareprices.update_in_background(db)  # then the weekly prices of the share accounts
     print(f"Comptes running on http://localhost:{port}  (Ctrl+C to stop)")
     try:
         srv.serve_forever()
