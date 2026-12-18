@@ -233,3 +233,21 @@ test('niceStep keeps its steps at the edges (1, 2, 2.5, 5 then 10) and niceTicks
   const t = ctx.niceTicks(0, 100, 5);
   assert.equal(t.hi, t.ticks[t.ticks.length - 1]);
 });
+
+test('yieldBars draws a bar per period, red when negative, and a dash when the rate is unknown', () => {
+  const svg = plain(ctx.yieldBars([{label: '365 jours', value: 0.05}, {label: '2026 (en cours)', value: -0.021}, {label: '3 ans', value: null}]));
+  assert.equal((svg.match(/<rect/g) || []).length, 2);
+  assert.match(svg, /fill="var\(--acc\)"/);
+  assert.match(svg, /fill="var\(--neg\)"/);
+  assert.match(svg, /5,0 %/);
+  assert.match(svg, /-2,1 %/);
+  assert.match(svg, />–</);
+  assert.match(svg, />365 j</);   // short labels under the bars, the whole ones in the tooltips
+  assert.match(svg, />2026\*</);
+  assert.match(svg, /<title>365 jours : 5,0 %<\/title>/);
+});
+
+test('yieldBars copes with nothing to show', () => {
+  assert.match(ctx.yieldBars([]), /<svg/);
+  assert.equal((ctx.yieldBars([{label: 'x', value: 0}]).match(/<rect/g) || []).length, 1);
+});

@@ -29,7 +29,8 @@ test('static text is in Roboto, data (cells, numbers, chart labels, dynamic name
 
 test('names that come from the data are marked as dynamic, fixed labels of tables are not', async () => {
   const {ctx, els} = load(async url => ({json: async () => (url.includes('transactions') ? [] : url.endsWith('/meta') ? {categories: [], currencies: ['EUR'], master_currency: 'EUR'}
-    : {account: {id: 'Courant', type: 'Livret', bank: 'B', currency: 'EUR', status: 'Open', mode: 'flow'}, interests: {y1: 0.1}, deposits: []})}));
+    : {account: {id: 'Courant', type: 'Livret', bank: 'B', currency: 'EUR', status: 'Open', mode: 'flow'}, interests: {y1: 0.1}, deposits: [],
+      yields: {foreign: false, master: 'EUR', currency: 'EUR', years: [], averages: [{key: 'y1', label: '1 an'}], values: {master: {gross: {y1: 0.1}, net: {y1: 0.1}}, native: null}}})}));
   await ctx.account('Courant');
   assert.match(els['#main'].innerHTML, /<h2><span class="d">Courant<\/span> <span class="mut d"/);
   assert.match(els['#main'].innerHTML, /<td class="s">1 an<\/td>/);

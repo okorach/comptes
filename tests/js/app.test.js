@@ -1768,3 +1768,35 @@ test('two transactions of the same amount in two currencies are not duplicates',
   const ids = load().ctx.duplicateIds([t(1, 'CHF'), t(2, 'EUR'), t(3, 'EUR')]);
   assert.deepEqual([...ids], [2, 3]);
 });
+
+const YIELDS = {currency: 'USD', master: 'EUR', foreign: true, tax: 0.25,
+  years: [{key: 'last365', label: '365 jours'}, {key: 'c0', label: '2026 (en cours)'}],
+  averages: [{key: 'y1', label: '1 an'}, {key: 'y2', label: '2 ans'}],
+  values: {master: {gross: {last365: 0.08, c0: 0.06, y1: 0.08, y2: 0.07}, net: {last365: 0.06, c0: 0.045, y1: 0.06, y2: 0.0525}},
+           native: {gross: {last365: 0.1, c0: 0.09, y1: 0.1, y2: 0.09}, net: {last365: 0.075, c0: 0.0675, y1: 0.075, y2: 0.0675}}}};
+
+test('the yields of an account: one chart and one table, with toggles net / gross, average / by year and currency', async () => {
+  const {ctx, els} = load(async url => ({json: async () => (url.includes('transactions') ? [TX] : url.endsWith('/meta') ? {categories: [], currencies: ['EUR', 'USD'], master_currency: 'EUR'}
+    : {account: {id: 'Livret', type: 'Livret A', bank: 'B', currency: 'USD', status: 'Open', mode: 'flow'}, interests: null, yields: YIELDS, deposits: []})}));
+  await ctx.account('Livret');
+  const panel = () => plain(els['#main'].innerHTML.slice(els['#main'].innerHTML.indexOf('g-yields')));
+  assert.ok(panel().indexOf('yield-bars') < panel().indexOf('<table>'));   // the chart is above the table
+  assert.match(panel(), /<h3>Rendements<\/h3>/);
+  assert.match(panel(), /<tr><td class="s">1 an<\/td><td class="n ">6,0 %<\/td>/);   // net, average, in the currency of the application
+  els['#yields'] = els['#yields'] || {};
+  ctx.setYield('tax', 'gross');
+  assert.match(plain(els['#yields'].innerHTML), /<td class="s">1 an<\/td><td class="n ">8,0 %/);
+  ctx.setYield('mode', 'years');
+  assert.match(plain(els['#yields'].innerHTML), /<td class="s">2026 \(en cours\)<\/td><td class="n ">6,0 %/);
+  ctx.setYield('cur', 'native');
+  assert.match(plain(els['#yields'].innerHTML), /<td class="s">2026 \(en cours\)<\/td><td class="n ">9,0 %/);
+  assert.match(plain(els['#yields'].innerHTML), /aria-pressed="true" onclick="setYield\('cur','native'\)">\$/);
+});
+
+test('the currency toggle only exists for an account in another currency', async () => {
+  const {ctx, els} = load(async url => ({json: async () => (url.includes('transactions') ? [TX] : url.endsWith('/meta') ? {categories: [], currencies: ['EUR'], master_currency: 'EUR'}
+    : {account: {id: 'Livret', type: 'Livret A', bank: 'B', currency: 'EUR', status: 'Open', mode: 'flow'}, interests: null, yields: {...YIELDS, foreign: false, currency: 'EUR', values: {...YIELDS.values, native: null}}, deposits: []})}));
+  await ctx.account('Livret');
+  assert.doesNotMatch(els['#main'].innerHTML, /setYield\('cur'/);
+  assert.match(els['#main'].innerHTML, /setYield\('tax','gross'\)/);
+});
