@@ -686,8 +686,12 @@ async function delTx(tid, id){
   if (ok) { await api('transaction/' + tid, 'DELETE'); await account(id, 'Écriture supprimée'); }
 }
 /* Share accounts: the ticker the prices are retrieved with (every week, automatically), and a button to do it now */
-const tickerControls = a => a.mode !== 'shares' ? '' : `<label title="Les cours sont récupérés sur Internet chaque semaine, sans intervention">Symbole boursier<input id="a_ticker" size="8" value="${esc(a.ticker || '')}" placeholder="ex. HPE" onchange="setTicker('${jsq(a.id)}')"></label>`
-  + (a.ticker ? `<button title="Récupère maintenant les cours de la semaine" onclick="refreshPrices('${jsq(a.id)}')">Actualiser les cours</button>` : '');
+function tickerControls(a){
+  if (a.mode !== 'shares') return '';
+  const field = `<label title="Les cours sont récupérés sur Internet chaque samedi, sans intervention">Symbole boursier<input id="a_ticker" size="8" value="${esc(a.ticker || '')}" placeholder="ex. HPE" onchange="setTicker('${jsq(a.id)}')"></label>`;
+  const refresh = `<button title="Récupère maintenant les cours qui manquent" onclick="refreshPrices('${jsq(a.id)}')">Actualiser les cours</button>`;
+  return a.ticker ? field + refresh : field;
+}
 async function setTicker(id){ await api('account/' + enc(id), 'PUT', {ticker: $('#a_ticker').value}); await account(id); }
 async function refreshPrices(id){
   try { const r = await api('account/' + enc(id) + '/prices', 'POST', {}); await account(id, r.added ? `${r.added} cours ajoutés` : 'Cours à jour'); }
