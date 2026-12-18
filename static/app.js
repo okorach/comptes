@@ -401,14 +401,16 @@ function depositRow(d, aid){
 /* One chart and one table of the yields of the account, with one set of toggles: net or gross, by year or average up to today and,
    for an account in another currency than the one of the application, in the one or in the other */
 let YV = {tax: 'net', mode: 'averages', cur: 'master'}, YDATA = null;
-const YIELD_TOGGLES = {tax: [['net', 'Net'], ['gross', 'Brut']], mode: [['averages', "Moyenne jusqu'à aujourd'hui"], ['years', 'Par année']]};
+const YIELD_TOGGLES = {tax: [['net', 'Net'], ['gross', 'Brut']], mode: [['years', 'Par année'], ['averages', 'Cumul']]};   // [off, on] of a switch
 function yieldItems(d, v){
   const values = d.values[v.cur === 'native' && d.values.native ? 'native' : 'master'][v.tax];
   return d[v.mode].map(p => ({label: p.label, value: values[p.key]}));
 }
-function yieldToggle(name, options){
-  const button = ([key, label]) => `<button class="${key === YV[name] ? 'on' : ''}" aria-pressed="${key === YV[name]}" onclick="setYield('${name}','${key}')">${esc(label)}</button>`;
-  return `<span class="seg">${options.map(button).join('')}</span>`;
+/* A rounded switch: the first choice when off, the second when on; the title tells the two, the chosen one in bold */
+function yieldToggle(name, [[off, offLabel], [on, onLabel]]){
+  const mark = (key, label) => `<span class="${key === YV[name] ? 'on' : ''}">${esc(label)}</span>`;
+  return `<label class="sw-row" title="${esc(offLabel)} / ${esc(onLabel)}"><span class="sw-title">${mark(off, offLabel)} / ${mark(on, onLabel)}</span>`
+    + `<span class="sw"><input type="checkbox" role="switch" aria-label="${esc(offLabel)} / ${esc(onLabel)}" ${YV[name] === on ? 'checked' : ''} onchange="setYield('${name}', this.checked ? '${on}' : '${off}')"><i></i></span></label>`;
 }
 function yieldsHtml(d){
   if (!d) return '<div class="mut">Pas encore calculé</div>';

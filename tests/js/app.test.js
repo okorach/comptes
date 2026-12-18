@@ -1790,7 +1790,10 @@ test('the yields of an account: one chart and one table, with toggles net / gros
   assert.match(plain(els['#yields'].innerHTML), /<td class="s">2026 \(en cours\)<\/td><td class="n ">6,0 %/);
   ctx.setYield('cur', 'native');
   assert.match(plain(els['#yields'].innerHTML), /<td class="s">2026 \(en cours\)<\/td><td class="n ">9,0 %/);
-  assert.match(plain(els['#yields'].innerHTML), /aria-pressed="true" onclick="setYield\('cur','native'\)">\$/);
+  const sw = plain(els['#yields'].innerHTML);
+  assert.match(sw, /<label class="sw-row" title="Par année \/ Cumul"><span class="sw-title">.*?role="switch"[^>]*onchange="setYield\('mode', this.checked \? 'averages' : 'years'\)"/);
+  assert.match(sw, /<span class="on">\$<\/span>.*?role="switch"[^>]* checked /);   // the second choice (on): the currency of the account
+  assert.match(sw, /<span class="on">Par année<\/span> \/ <span class="">Cumul<\/span>/);   // the first one (off): by year
 });
 
 test('the currency toggle only exists for an account in another currency', async () => {
@@ -1798,5 +1801,5 @@ test('the currency toggle only exists for an account in another currency', async
     : {account: {id: 'Livret', type: 'Livret A', bank: 'B', currency: 'EUR', status: 'Open', mode: 'flow'}, interests: null, yields: {...YIELDS, foreign: false, currency: 'EUR', values: {...YIELDS.values, native: null}}, deposits: []})}));
   await ctx.account('Livret');
   assert.doesNotMatch(els['#main'].innerHTML, /setYield\('cur'/);
-  assert.match(els['#main'].innerHTML, /setYield\('tax','gross'\)/);
+  assert.match(els['#main'].innerHTML, /setYield\('tax', this\.checked \? 'gross' : 'net'\)/);
 });
