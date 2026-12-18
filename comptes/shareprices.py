@@ -1,9 +1,9 @@
 """Share prices retrieved from the internet (Yahoo Finance chart service, no key needed).
 
-A share account (mode "shares") that has a ticker gets one entry per week: the closing price of the last trading day of the week, with
-the number of shares of the previous entry. The entries made by hand are never touched: a week that has one is left alone. The entry
-of the current week, made by this module, is replaced by the next update of the week, so that it ends on the last price of the week.
-The balance of the account is then computed as usual (number of shares x price).
+A share account (mode "shares") that has a ticker gets a new entry every Saturday: the last closing price of the week, with the number
+of shares of the previous entry. The entries made by hand are never touched: a week that already has an entry is left alone. The
+Saturdays missed (application not running) are caught up at the next update. The balance of the account is then computed as usual
+(number of shares x price).
 """
 import datetime as dt
 import json
@@ -72,12 +72,26 @@ def fetch_prices(ticker: str, start: dt.date, end: dt.date) -> tuple[str, dict[s
         raise PricesError(f"HTTP {e.code}") from e
 
 
-def _same(row: sqlite3.Row, day: str, price: float) -> bool:
-    return row["date"][:10] == day and row["price"] is not None and abs(row["price"] - price) < 1e-9
+def _add(con: sqlite3.Connection, acc: str, saturday: dt.date, series: dict[str, float], qty: float | None = None) -> int:
+    """The entry of a Saturday: the last closing price up to that day, the number of shares of the previous entry (or `qty`).
+    1 if it was written, 0 when there is no price or no number of shares to apply it to."""
+    days = [d for d in series if d <= saturday.isoformat() and d >= (saturday - dt.timedelta(days=6)).isoformat()]
+    if not days:   # the market was closed all the week
+        return 0
+    entry = {"date": saturday.isoformat(), "price": series[max(days)]}
+    if qty is not None:
+        entry["qty"] = str(qty)
+    try:
+        tid = ops.add_transaction(con, acc, entry)
+    except ValueError:   # no number of shares to apply the price to
+        return 0
+    con.execute("UPDATE transactions SET auto_price=1 WHERE id=?", (tid,))
+    con.commit()
+    return 1
 
 
 def update_account(con: sqlite3.Connection, acc: str, today: dt.date | None = None, fetch: Fetch | None = None) -> int:
-    """Adds the weekly prices of the account from the week of its last entry. Returns the number of entries written.
+    """Adds the entries of the Saturdays since the week of its last entry. Returns the number of entries written.
     PricesError when there is nothing to do it with (no ticker, other currency...)."""
     fetch = fetch or fetch_prices
     today = today or dt.date.today()
@@ -91,29 +105,17 @@ def update_account(con: sqlite3.Connection, acc: str, today: dt.date | None = No
     if currency != a["currency"]:
         raise PricesError(f"{ticker} est coté en {currency} et le compte est en {a['currency']}")
     if not last:
-        day = max(series)
-        tid = ops.add_transaction(con, acc, {"date": day, "price": series[day], "qty": "0"})
-        con.execute("UPDATE transactions SET auto_price=1 WHERE id=?", (tid,))
-        con.commit()
-        return 1
-    last_day: dict[dt.date, str] = {}
-    for day in sorted(series):
-        last_day[monday(dt.date.fromisoformat(day))] = day   # the last trading day of each week
+        saturday = today - dt.timedelta(days=(today.weekday() - 5) % 7)   # the latest one
+        return _add(con, acc, saturday, series, 0)
     added = 0
-    for week, day in sorted(last_day.items()):
-        rows = con.execute("SELECT id,date,price,auto_price FROM transactions WHERE account=? AND date>=? AND date<=?",
-                           (acc, week.isoformat(), (week + dt.timedelta(days=6)).isoformat() + "~")).fetchall()
-        if any(not r["auto_price"] for r in rows) or (len(rows) == 1 and _same(rows[0], day, series[day])):
-            continue   # an entry made by hand, or the right one already
-        for r in rows:
-            ops.delete_transaction(con, r["id"])
-        try:
-            tid = ops.add_transaction(con, acc, {"date": day, "price": series[day]})
-        except ValueError:   # no number of shares to apply the price to
-            continue
-        con.execute("UPDATE transactions SET auto_price=1 WHERE id=?", (tid,))
-        con.commit()
-        added += 1
+    week = monday(dt.date.fromisoformat(last["date"][:10]))
+    while week + dt.timedelta(days=5) <= today:   # each Saturday that has come
+        saturday = week + dt.timedelta(days=5)
+        has_entry = con.execute("SELECT 1 FROM transactions WHERE account=? AND date>=? AND date<=?",
+                                (acc, week.isoformat(), (week + dt.timedelta(days=6)).isoformat() + "~")).fetchone()
+        if not has_entry:
+            added += _add(con, acc, saturday, series)
+        week += dt.timedelta(days=7)
     return added
 
 

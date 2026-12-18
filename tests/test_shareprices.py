@@ -60,31 +60,34 @@ class WeeklyPricesTest(UsdDatabaseCase):
     def update(self, today=dt.date(2026, 12, 18), **kwargs):
         return shareprices.update_account(self.con, "HPE", today, fetch_of(SERIES, **kwargs))
 
-    def test_one_entry_per_week_with_the_last_price_and_the_number_of_shares(self):
-        self.assertEqual(self.update(), 2)
-        self.assertEqual(self.entries(), [("2026-11-27", 100, 38, 0, 3800), ("2026-12-11", 100, 42.5, 1, 4250), ("2026-12-18", 100, 44.0, 1, 4400)])
-        row = self.con.execute("SELECT description,subcategory FROM transactions WHERE date='2026-12-18'").fetchone()
+    def test_a_new_entry_every_saturday_with_the_last_price_and_the_number_of_shares(self):
+        self.assertEqual(self.update(), 1)   # Friday 2026-12-18: the Saturday of the week is not here yet
+        self.assertEqual(self.entries(), [("2026-11-27", 100, 38, 0, 3800), ("2026-12-12", 100, 42.5, 1, 4250)])
+        self.assertEqual(self.update(), 0)   # nothing new
+        self.assertEqual(self.update(today=dt.date(2026, 12, 19)), 1)   # Saturday
+        self.assertEqual(self.entries()[-1], ("2026-12-19", 100, 44.0, 1, 4400))
+        row = self.con.execute("SELECT description,subcategory FROM transactions WHERE date='2026-12-19'").fetchone()
         self.assertEqual((row["subcategory"], row["description"][:11]), ("Epargne", "Delta 2026-"))
-        self.assertEqual(self.update(), 0)   # nothing new: left as it is
-        self.assertEqual(len(self.entries()), 3)
 
-    def test_the_entry_of_the_current_week_follows_the_price_until_the_end_of_the_week(self):
-        self.update(today=dt.date(2026, 12, 16))
-        self.assertEqual(self.entries()[-1][:4], ("2026-12-14", 100, 43.0, 1))
-        self.update()
-        self.assertEqual([e[0] for e in self.entries()], ["2026-11-27", "2026-12-11", "2026-12-18"])
+    def test_the_saturdays_missed_are_caught_up(self):
+        self.update(today=dt.date(2026, 12, 20))
+        self.assertEqual([e[0] for e in self.entries()], ["2026-11-27", "2026-12-12", "2026-12-19"])
 
     def test_a_week_with_an_entry_made_by_hand_is_left_alone(self):
         ops.add_transaction(self.con, "HPE", {"date": "2026-12-09", "price": "41.1"})
-        self.update()
-        self.assertEqual([(e[0], e[2], e[3]) for e in self.entries()], [("2026-11-27", 38, 0), ("2026-12-09", 41.1, 0), ("2026-12-18", 44.0, 1)])
+        self.update(today=dt.date(2026, 12, 19))
+        self.assertEqual([(e[0], e[2], e[3]) for e in self.entries()], [("2026-11-27", 38, 0), ("2026-12-09", 41.1, 0), ("2026-12-19", 44.0, 1)])
+
+    def test_a_week_when_the_market_was_closed_gets_nothing(self):
+        series = {"2026-12-07": 40.0}
+        self.assertEqual(shareprices.update_account(self.con, "HPE", dt.date(2026, 12, 19), fetch_of(series)), 1)   # 12-12 only
+        self.assertEqual([e[0] for e in self.entries()], ["2026-11-27", "2026-12-12"])
 
     def test_editing_an_automatic_entry_makes_it_the_users_own(self):
         self.update()
-        tid = self.con.execute("SELECT id FROM transactions WHERE date='2026-12-11'").fetchone()[0]
-        ops.update_transaction(self.con, tid, {"date": "2026-12-11", "qty": "100", "price": "43"})
-        self.update()
-        self.assertEqual([e[2:4] for e in self.entries()][1], (43, 0))
+        tid = self.con.execute("SELECT id FROM transactions WHERE date='2026-12-12'").fetchone()[0]
+        ops.update_transaction(self.con, tid, {"date": "2026-12-12", "qty": "100", "price": "43"})
+        self.assertEqual(self.entries()[1][2:4], (43, 0))
 
     def test_what_cannot_be_priced_is_explained(self):
         with self.assertRaisesRegex(shareprices.PricesError, "coté en GBP"):
@@ -96,8 +99,8 @@ class WeeklyPricesTest(UsdDatabaseCase):
     def test_an_account_without_entry_starts_with_no_share(self):
         self.con.execute("DELETE FROM transactions")
         self.assertEqual(self.update(), 1)
-        self.assertEqual(self.entries(), [("2026-12-18", 0, 44.0, 1, 0)])
-        self.assertEqual(self.update(today=dt.date(2026, 12, 25)), 0)
+        self.assertEqual(self.entries(), [("2026-12-12", 0, 42.5, 1, 0)])   # the latest Saturday
+        self.assertEqual(self.update(), 0)
 
     def test_all_the_open_accounts_with_a_ticker(self):
         self.con.execute("INSERT INTO accounts(id,bank,currency,type,mode,ticker) VALUES('Old','B','USD','Actions','shares','OLD')")
@@ -105,9 +108,9 @@ class WeeklyPricesTest(UsdDatabaseCase):
         self.con.execute("INSERT INTO accounts(id,bank,currency,type,mode) VALUES('None','B','USD','Actions','shares')")
         self.con.commit()
         result = shareprices.refresh(self.con, dt.date(2026, 12, 18), fetch_of(SERIES))
-        self.assertEqual((result["added"], result["accounts"], result["offline"]), (3, {"HPE": 2, "Old": 1}, False))
+        self.assertEqual((result["added"], result["accounts"], result["offline"]), (2, {"HPE": 1, "Old": 1}, False))
         self.assertEqual(result["errors"], [])
-        self.assertIn("3 cours ajoutés (HPE : 2, Old : 1)", shareprices.describe(result))
+        self.assertIn("2 cours ajoutés (HPE : 1, Old : 1)", shareprices.describe(result))
 
     def test_no_internet(self):
         def offline(*_):
