@@ -99,7 +99,7 @@ def period_bounds(period):
     return f"{year}-{3 * int(quarter) - 2:02d}", f"{year}-{3 * int(quarter):02d}"
 
 
-def details(con, group, period, category, months=36, today=None, exclude=(), raw=False):
+def details(con, group, period, category, months=36, today=None, exclude=(), raw=False):  # pylint: disable=unused-argument
     """The transactions behind one amount of the report, the latest first: a period (or a range of periods "first..last") and a general
     category, or all the categories but those of `exclude` when `category` is "*". `counted` is what each one adds to that amount: less than
     its own amount when it is spread over several months, or, with `raw`, the amounts of the dates of the transactions, whole (the
