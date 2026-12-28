@@ -100,7 +100,9 @@ class Handler(BaseHTTPRequestHandler):
             rep["all_categories"] = budget.all_categories(con)
             return rep
         if path == "spending/transactions":
-            return budget.details(con, q.get("group", "month"), q["period"], q["category"], int(q.get("months", 36)))
+            exclude = tuple(c for c in q.get("exclude", "").split(",") if c)
+            return budget.details(con, q.get("group", "month"), q["period"], q["category"], int(q.get("months", 36)),
+                                  exclude=exclude, raw=q.get("raw") == "1")
         if path == "interests":
             interest.recalc_outdated(con)   # the page is always up to date: what was not computed today is computed now
             rows = con.execute(

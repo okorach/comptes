@@ -1216,7 +1216,7 @@ test('the spending page shows the category x period matrix, escaped, with the am
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /<tr><th>Période<\/th><th class="n total-col"[^>]*>Total<\/th><th class="n d">A&lt;b&gt;<\/th><\/tr>/);                  // categories across
-  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n total-col"><\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n total-col">1 235 €<\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
+  assert.match(html, /<tr><td class="d">2024-02<\/td><td class="n total-col"><\/td><td class="n"><\/td><\/tr><tr><td class="d">2024-01<\/td><td class="n total-col"><a class="drill"[^>]*>1 235 €<\/a><\/td><td class="n"><a class="drill" href="#\/spending\/month\/2024-01\/A%3Cb%3E" title="Voir les écritures">1 235 €<\/a><\/td><\/tr>/);   // periods down, latest first
   assert.doesNotMatch(html, /A<b>/);
 });
 
@@ -1226,7 +1226,7 @@ test('the total of a period of the matrix adds up the categories, without « Zer
   const {ctx, els, get} = load(async url => ({json: async () => (url.includes('spending') ? report : url.includes('meta') ? {categories: [], master_currency: 'EUR'} : [])}));
   await settle();
   await ctx.spending();
-  assert.match(plain(els['#main'].innerHTML), /<tr><td class="d">2024-01<\/td><td class="n total-col">31 €<\/td>/);   // 10.4 + 20.4, then rounded
+  assert.match(plain(els['#main'].innerHTML), /<tr><td class="d">2024-01<\/td><td class="n total-col"><a class="drill"[^>]*>31 €<\/a><\/td>/);   // 10.4 + 20.4, then rounded
   assert.equal(get('periodTotal')({Zero: {'2024-01': 5}}, '2024-01'), null);
 });
 
@@ -1249,7 +1249,7 @@ test('the column « Zero » of the matrix has its own toggle: shown last even wh
   assert.match(html, /<input type="checkbox"  onchange="toggleCat\('Zero',this\.checked\)"/);   // its box in the page is not ticked
   assert.match(html, /<input type="checkbox" id="zeroColumn" checked /);
   assert.match(html, /<th class="n d">Divers<\/th><th class="n d">Zero<\/th><\/tr>/);
-  assert.match(html, /<td class="n total-col">10 €<\/td>/);
+  assert.match(html, /<td class="n total-col"><a class="drill"[^>]*>10 €<\/a><\/td>/);
   get('SP').zeroColumn = false;
   urls.length = 0;
   await ctx.spending();
@@ -1333,7 +1333,7 @@ test('the period x category table has its own grouping select (month, quarter, y
   await ctx.spending();
   const html = plain(els['#main'].innerHTML);
   assert.match(html, /<option value="year" selected>Année/);
-  assert.match(html, /<th>Période<\/th><th class="n total-col"[^>]*>Total<\/th><th class="n d">A<\/th><\/tr>\s*<tr><td class="d">2024<\/td><td class="n total-col">100 €<\/td><td class="n"><a [^>]*>100 €<\/a><\/td>/);   // the matrix by year
+  assert.match(html, /<th>Période<\/th><th class="n total-col"[^>]*>Total<\/th><th class="n d">A<\/th><\/tr>\s*<tr><td class="d">2024<\/td><td class="n total-col"><a class="drill"[^>]*>100 €<\/a><\/td><td class="n"><a [^>]*>100 €<\/a><\/td>/);   // the matrix by year
   assert.match(html, /<td>2024-01<\/td>/);                                    // the rest of the page still by month
 });
 
@@ -1685,7 +1685,7 @@ test('the spending page asks the whole history and shows the last 3 years, the o
   assert.ok(html.includes(`<td class="d">${months[24]}</td>`));
   assert.ok(!html.includes(`<td class="d">${months[23]}</td>`));
   assert.doesNotMatch(html, /Ancien<\/th>/);                                        // nothing in the window: no column
-  assert.match(html, /<td>Courses<\/td><td class="n [a-z]*">360,00 €<\/td>/);                 // 36 months
+  assert.match(html, /<td>Courses<\/td><td class="n [a-z]*"><a class="drill"[^>]*>360,00 €<\/a><\/td>/);                 // 36 months
   assert.match(html, /<option value="36" selected>3 ans<\/option>/);
 });
 
@@ -1695,7 +1695,7 @@ test('moving the sliders of the spending chart changes the period of the tables,
   assert.equal(els['#sp-months'].value, 'custom');
   assert.match(plain(els['#sp-matrix'].innerHTML), /Ancien<\/th>/);
   assert.equal((els['#sp-matrix'].innerHTML.match(/<td class="d">/g) || []).length, 2);
-  assert.match(plain(els['#sp-category'].innerHTML), /<td>Ancien<\/td><td class="n [a-z]*">500,00 €<\/td>/);
+  assert.match(plain(els['#sp-category'].innerHTML), /<td>Ancien<\/td><td class="n [a-z]*"><a class="drill"[^>]*>500,00 €<\/a><\/td>/);
   assert.ok(els['#sp-period'].innerHTML.includes(months[1]) && !els['#sp-period'].innerHTML.includes(months[2]));
   await ctx.spending();                                                             // drawn again: same period
   assert.ok(els['#main'].innerHTML.includes(`${months[0]} → ${months[1]}`));
@@ -1802,4 +1802,32 @@ test('the currency toggle only exists for an account in another currency', async
   await ctx.account('Livret');
   assert.doesNotMatch(els['#main'].innerHTML, /setYield\('cur'/);
   assert.match(els['#main'].innerHTML, /setYield\('tax', this\.checked \? 'gross' : 'net'\)/);
+});
+
+test('every amount of the tables of the spending page leads to its transactions', async () => {
+  const report = {categories: [{category: 'Courses', total: 30, pct: 1}], series: [{period: '2024-01', spread: 10, raw: 12, avg12: 1}, {period: '2024-02', spread: 20, raw: 18, avg12: 2}],
+    matrix: {Courses: {'2024-01': 10, '2024-02': 20}}, excluded: ['Salaire', 'Zero'], all_categories: ['Courses']};
+  const {ctx, els} = load(async url => ({json: async () => (url.includes('spending') ? report : url.includes('meta') ? {categories: [], master_currency: 'EUR'} : [])}));
+  await settle();
+  await ctx.spending();
+  const html = plain(els['#main'].innerHTML);
+  const href = h => `<a class="drill" href="${h}" title="Voir les écritures">`;
+  assert.ok(html.includes(href('#/spending/month/2024-01..2024-02/Courses')));                      // the total of a category: the periods shown
+  assert.ok(html.includes(href('#/spending/month/2024-02/*?exclude=Salaire%2CZero') + '20,00 €'));   // spread amount of a period: all the categories but the left out ones
+  assert.ok(html.includes(href('#/spending/month/2024-02/*?exclude=Salaire%2CZero&amp;raw=1') + '18,00 €'));   // raw amount
+  assert.ok(html.includes(href('#/spending/month/2024-01/*?exclude=Salaire%2CZero') + '10 €'));   // total of the matrix: the left out categories, « Zero » always
+});
+
+test('the page of the transactions of a whole period (all the categories, raw amounts, a range of periods) asks for them and says what they are', async () => {
+  const urls = [];
+  const {ctx, els} = load(async url => {
+    urls.push(url);
+    return {json: async () => (url.includes('spending/transactions') ? {transactions: [{id: 1, date: '2024-01-05', account: 'C', description: 'x', subcategory: 'Courses', in_budget: null, amount_main: -5, counted: 5}], total: 5}
+      : url.endsWith('/meta') ? {categories: [{subcategory: 'Courses', category: 'Alimentation'}, {subcategory: 'Paie', category: 'Salaire'}], master_currency: 'EUR'} : {})};
+  });
+  await settle();
+  await ctx.spendingDetail('month', '2024-01..2024-03', '*', new URLSearchParams('exclude=Salaire,Zero&raw=1'));
+  assert.ok(urls.some(u => u.includes('period=2024-01..2024-03') && u.includes('category=*') && u.includes('exclude=Salaire%2CZero') && u.includes('raw=1')), urls.join('\n'));
+  assert.match(plain(els['#main'].innerHTML), /<h2>Dépenses : <span class="d">toutes les catégories<\/span> · <span class="d">2024-01 → 2024-03<\/span> · montants bruts<\/h2>/);
+  assert.match(plain(els['#main'].innerHTML), /<tr id="tx-1">/);   // Alimentation is not excluded: the line is in the amount
 });

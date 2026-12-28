@@ -42,13 +42,13 @@ const jsq = s => esc(String(s).replaceAll('\\', String.raw`\\`).replaceAll("'", 
 
 /* ------------------------------------------------------------------ router */
 async function route(){
-  const h = location.hash.replace(/^#\/?/, ''), [name, ...rest] = h.split('/');
+  const [h, query] = location.hash.replace(/^#\/?/, '').split('?'), [name, ...rest] = h.split('/');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (name === 'account' ? '' : name)));
   $('#main').innerHTML = 'Chargement…';
   NETWORTH_TALL = false;
   try {
     await meta();
-    if (name === 'spending') await (rest.length ? spendingDetail(...rest.map(decodeURIComponent)) : spending());   // #/spending/<group>/<period>/<category>: the transactions
+    if (name === 'spending') await (rest.length ? spendingDetail(...rest.map(decodeURIComponent), new URLSearchParams(query)) : spending());   // #/spending/<group>/<period>/<category>[?exclude=..&raw=1]: the transactions
     else if (name === 'interests') await interests();
     else if (name === 'admin') await admin();
     else if (name === 'search') await searchPage();
@@ -177,15 +177,24 @@ function categoryTotals(matrix, periods){
   const total = rows.reduce((s, c) => s + c.total, 0) || 1;
   return rows.map(c => ({...c, pct: c.total / total})).sort((a, b) => b.total - a.total);
 }
-let SPENDING = null;   // {r, mr}: the reports of the page (whole history), for its chart and, with the grouping of the matrix, for its matrix
-function categoryTable(categories){
-  const row = c => `<tr><td>${esc(c.category)}</td><td class="n ${cls(-c.total)}">${num(c.total)}</td><td class="n">${pct(c.pct)}</td></tr>`;
+let SPENDING = null;   // {r, mr, left}: the reports of the page (whole history), for its chart and, with the grouping of the matrix, for its matrix (left: the categories it leaves out)
+/* The transactions behind an amount of a table: all the categories ('*') but the excluded ones, and the amounts of the dates (raw) rather than the spread ones */
+const ALL_CATEGORIES = '*';
+function detailHref(group, period, category, {exclude = [], raw = false} = {}){
+  const query = [exclude.length ? 'exclude=' + enc(exclude.join(',')) : '', raw ? 'raw=1' : ''].filter(Boolean).join('&');
+  return '#/spending/' + [group, period, category].map(enc).join('/') + (query ? '?' + query : '');
+}
+const drillLink = (href, text) => '<a class="drill" href="' + esc(href) + '" title="Voir les écritures">' + text + '</a>';
+function categoryTable(categories, range = ''){
+  const link = c => drillLink(detailHref(SP.group, range, c.category), num(c.total));   // the total of the periods shown
+  const row = c => `<tr><td>${esc(c.category)}</td><td class="n ${cls(-c.total)}">${range ? link(c) : num(c.total)}</td><td class="n">${pct(c.pct)}</td></tr>`;
   return '<tr><th>Catégorie générale</th><th class="n">Total</th><th class="n">%</th></tr>' + categories.map(row).join('');
 }
 function periodTable(series){
   const monthly = SP.group === 'month';   // 12-month average: monthly view only
   const avgCell = x => monthly ? `<td class="n">${num(x.avg12)}</td>` : '';
-  const row = x => `<tr><td>${x.period}${incompleteBubble(x.period, SP.group)}</td><td class="n">${num(x.spread)}</td><td class="n">${num(x.raw)}</td>${avgCell(x)}</tr>`;
+  const excluded = SPENDING.r.excluded, link = (x, raw) => drillLink(detailHref(SP.group, x.period, ALL_CATEGORIES, {exclude: excluded, raw}), num(raw ? x.raw : x.spread));
+  const row = x => `<tr><td>${x.period}${incompleteBubble(x.period, SP.group)}</td><td class="n">${link(x, false)}</td><td class="n">${link(x, true)}</td>${avgCell(x)}</tr>`;
   const head = '<tr><th>Période</th><th class="n">Lissées</th><th class="n">Brutes</th>' + (monthly ? '<th class="n">Moy. 12 mois</th>' : '') + '</tr>';
   return head + series.toReversed().map(row).join('');
 }
@@ -195,12 +204,13 @@ function matrixTable(matrix, periods, categories){
   const detailLink = (p, c) => '#/spending/' + [SP.matrixGroup, p, c].map(enc).join('/');
   const matrixCell = (p, c) => {
     const v = matrix[c][p];
-    return '<td class="n">' + (v == null ? '' : '<a class="drill" href="' + esc(detailLink(p, c)) + '" title="Voir les écritures">' + num(v, sym(MASTER), 0) + '</a>') + '</td>';
+    return '<td class="n">' + (v == null ? '' : drillLink(detailLink(p, c), num(v, sym(MASTER), 0))) + '</td>';
   };
   // the columns that have an amount in these periods, in the order of the totals of the page, « Zero » last
   const rank = c => c === NOT_IN_TOTAL ? Infinity : categories.findIndex(x => x.category === c);
   const cats = Object.keys(matrix).filter(c => periods.some(p => matrix[c][p] != null)).sort((a, b) => rank(a) - rank(b));
-  const totalCell = p => '<td class="n total-col">' + num(periodTotal(matrix, p), sym(MASTER), 0) + '</td>';
+  const totalLeft = [...new Set([...SPENDING.left, NOT_IN_TOTAL])];   // the total is the one of the categories shown, « Zero » excepted
+  const totalCell = p => '<td class="n total-col">' + (periodTotal(matrix, p) == null ? '' : drillLink(detailHref(SP.matrixGroup, p, ALL_CATEGORIES, {exclude: totalLeft}), num(periodTotal(matrix, p), sym(MASTER), 0))) + '</td>';
   const matrixRow = p => '<tr><td class="d">' + p + incompleteBubble(p, SP.matrixGroup) + '</td>' + totalCell(p) + cats.map(c => matrixCell(p, c)).join('') + '</tr>';
   const columns = cats.map(c => `<th class="n d">${esc(c)}</th>`).join('');
   const head = `<tr><th>Période</th><th class="n total-col" title="Somme des catégories générales affichées, sauf « ${NOT_IN_TOTAL} »">Total</th>${columns}</tr>`;
@@ -213,7 +223,7 @@ function spendingTables(from, to){
   const w = {from: periodMonths(series[0].period)[0], to: periodMonths(series.at(-1).period)[1]};
   const categories = categoryTotals(r.matrix, series.map(x => x.period));
   const periods = mr.series.map(x => x.period).filter(p => inWindow(p, w));
-  return {category: categoryTable(categories), period: periodTable(series), matrix: matrixTable(mr.matrix, periods, categories)};
+  return {category: categoryTable(categories, series[0].period + '..' + series.at(-1).period), period: periodTable(series), matrix: matrixTable(mr.matrix, periods, categories)};
 }
 /* The sliders of the chart moved: the tables follow, the chart redraws itself */
 function spendingRange(from, to){
@@ -237,7 +247,7 @@ async function spending(){
   const left = matrixExclude(r.excluded, SP.zeroColumn);
   const same = SP.matrixGroup === SP.group && left.length === r.excluded.length && left.every(c => r.excluded.includes(c));
   const mr = same ? r : await api(`spending?group=${SP.matrixGroup}&months=${HISTORY}&exclude=${enc(left.join(','))}`);
-  SPENDING = {r, mr};
+  SPENDING = {r, mr, left};
   const periods = s.map(x => x.period);
   const [from, to] = windowIndices(periods, spendingWindow());
   const tables = spendingTables(from, to);
@@ -266,17 +276,22 @@ function toggleCat(c, included){
 
 /* The transactions behind an amount of the matrix; their category can be changed in the table.
    A line whose new category is in another general category stays shown, marked as moved, until the page is left */
-async function spendingDetail(group, period, category){
-  const q = 'spending/transactions?group=' + enc(group) + '&period=' + enc(period) + '&months=' + HISTORY + '&category=' + enc(category);
+const detailTitle = (category, period, raw) => 'Dépenses : <span class="d">' + (category === ALL_CATEGORIES ? 'toutes les catégories' : esc(category)) + '</span> · <span class="d">'
+  + esc(period.replace('..', ' → ')) + '</span>' + (raw ? ' · montants bruts' : '');
+async function spendingDetail(group, period, category, opts = new URLSearchParams()){
+  const exclude = (opts.get('exclude') ?? '').split(',').filter(Boolean), raw = opts.get('raw') === '1';
+  const q = 'spending/transactions?group=' + enc(group) + '&period=' + enc(period) + '&months=' + HISTORY + '&category=' + enc(category)
+    + (exclude.length ? '&exclude=' + enc(exclude.join(',')) : '') + (raw ? '&raw=1' : '');
   const [r, m] = await Promise.all([api(q), meta()]);
   const rows = r.transactions, general = new Map(m.categories.map(c => [c.subcategory, c.category]));
   const names = [...new Set([...general.keys(), ...rows.map(t => t.subcategory)].filter(Boolean))].toSorted(tableCompare);
   const generalOf = t => general.get(t.fixed_category || t.subcategory) || '(sans catégorie)';
-  const drawRow = t => detailRow(t, generalOf(t), category);
-  const summary = () => detailSummary(r.total, rows.filter(t => generalOf(t) !== category));
+  const leaves = t => category === ALL_CATEGORIES ? exclude.includes(generalOf(t)) : generalOf(t) !== category;   // a line that is not in this amount any more
+  const drawRow = t => detailRow(t, generalOf(t), leaves(t));
+  const summary = () => detailSummary(r.total, rows.filter(leaves));
   PICK = {rows, row: drawRow, names, changed: () => { $('#drill-total').innerHTML = summary(); }};
   pickerClose();
-  $('#main').innerHTML = `<h2>Dépenses : <span class="d">${esc(category)}</span> · <span class="d">${esc(period)}</span></h2>
+  $('#main').innerHTML = `<h2>${detailTitle(category, period, raw)}</h2>
   <div class="row"><button onclick="location.hash='#/spending'">← Retour aux dépenses</button></div>
   <div id="drill-total">${summary()}</div>
   <div class="mut" style="font-size:12px;margin:4px 0">« Compté » est la part de l'écriture dans la période (différente du montant quand elle est lissée sur plusieurs mois). Pour changer une catégorie, taper la nouvelle dans sa case puis Entrée.</div>
@@ -295,8 +310,7 @@ const DETAIL_COLUMNS = [
   {label: 'Description', filter: 'text', value: t => t.description}, {label: 'Montant', num: true, filter: 'range', value: t => t.amount_main},
   {label: 'Compté', num: true, filter: false, value: t => t.counted}, {label: 'Catégorie', filter: 'checks', value: t => t.fixed_category || t.subcategory},
 ];
-function detailRow(t, general, category){
-  const moved = general !== category;
+function detailRow(t, general, moved){
   // the default category of an account replaces the one of its transactions: nothing to change here
   const field = t.fixed_category
     ? '<span title="Catégorie par défaut du compte">' + esc(t.fixed_category) + ' <span class="mut">(compte)</span></span>'

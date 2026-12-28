@@ -87,16 +87,32 @@ def report(con, group="month", months=36, exclude=DEFAULT_EXCLUDE, today=None):
             "excluded": list(exclude)}
 
 
-def details(con, group, period, category, months=36, today=None):
-    """The transactions behind one amount of the matrix of the report (a period and a general category), the latest first.
-    `counted` is what each one adds to that amount: less than its own amount when it is spread over several months;
-    `fixed_category` tells that the account has a default category, which replaces the one of the transaction."""
+def period_bounds(period):
+    """First and last month ("YYYY-MM") of a period (a month, a quarter "YYYY-Tn" or a year), or of a range of periods "first..last" """
+    if ".." in period:
+        return period_bounds(period.split("..")[0])[0], period_bounds(period.split("..")[1])[1]
+    if len(period) == 4:
+        return period + "-01", period + "-12"
+    year, _, quarter = period.partition("-T")
+    if not quarter:
+        return period, period
+    return f"{year}-{3 * int(quarter) - 2:02d}", f"{year}-{3 * int(quarter):02d}"
+
+
+def details(con, group, period, category, months=36, today=None, exclude=(), raw=False):  # pylint: disable=unused-argument
+    """The transactions behind one amount of the report, the latest first: a period (or a range of periods "first..last") and a general
+    category, or all the categories but those of `exclude` when `category` is "*". `counted` is what each one adds to that amount: less than
+    its own amount when it is spread over several months, or, with `raw`, the amounts of the dates of the transactions, whole (the
+    column "Brutes"). `fixed_category` tells that the account has a default category, which replaces the one of the transaction.
+    The periods are those of any grouping: `group` is kept for the callers."""
     today = today or dt.date.today()
     start = _start(today, months)
+    first, last = period_bounds(period)
     counted = defaultdict(float)
-    for d, _acc, cat, _sub, s, _r, _desc, tid in spread_rows(con, today.isoformat()):
-        if cat == category and d >= start and _period(d, group) == period:
-            counted[tid] += s
+    for d, _acc, cat, _sub, s, r, _desc, tid in spread_rows(con, today.isoformat()):
+        if (cat not in exclude if category == "*" else cat == category) and d >= start and first <= d[:7] <= last:
+            if not raw or r:
+                counted[tid] += r if raw else s
     q = ("SELECT t.id,t.date,t.account,t.description,t.subcategory,t.in_budget,t.amount_main,"
          "NULLIF(a.default_category,'') AS fixed_category FROM transactions t JOIN accounts a ON a.id=t.account WHERE t.id=?")
     rows = [{**dict(con.execute(q, (tid,)).fetchone()), "counted": round(v, 2)} for tid, v in counted.items()]
