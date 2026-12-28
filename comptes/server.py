@@ -27,6 +27,15 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code=200):
         self._send(json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", code)
 
+    def _guard(self, q):
+        """With a token (the Android app), only the client that came with it is served. False: refused; else the headers to send (the cookie)."""
+        token = getattr(self.server, "token", None)
+        if not token:
+            return {}
+        if q.get("t") == token:
+            return {"Set-Cookie": f"t={token}; Path=/; HttpOnly; SameSite=Strict"}
+        return {} if f"t={token}" in (self.headers.get("Cookie") or "").split("; ") else False
+
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
@@ -35,6 +44,13 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         p = unquote(u.path)
         q = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
+        cookie = self._guard(q)
+        if cookie is False:
+            return self.send_error(403)
+        if getattr(self.server, "require_db", False) and not os.path.isfile(self.server.db_path):
+            if p.startswith("/api/"):
+                return self._json({"error": "db-missing"}, 503)
+            return self._send(b"", "text/plain", 503)
         con = connect(self.server.db_path)
         try:
             if p.startswith("/api/"):
@@ -54,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(404)
             with open(f, "rb") as fh:
                 data = fh.read()
-            self._send(data, (mimetypes.guess_type(f)[0] or "text/plain") + "; charset=utf-8")
+            self._send(data, (mimetypes.guess_type(f)[0] or "text/plain") + "; charset=utf-8", 200, cookie or None)
         finally:
             con.close()
 
@@ -251,17 +267,25 @@ class Handler(BaseHTTPRequestHandler):
                 {"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+def make_server(db, port=8000, require_db=False, token=None):
+    """The server of the database `db`, ready to serve (`serve_forever`), after the work done in the background at start.
+    With `require_db`, a database file that is missing (moved, deleted) is an error, not a new empty database; `token` limits the access to
+    the client that opens the first page with ?t=<token>. Port 0: any free port, see `server_address`."""
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.db_path, srv.require_db, srv.token = db, require_db, token
+    with contextlib.closing(connect(db)) as con:
+        interest.recalc_outdated(con)  # yields not computed today: the account pages show them as stored
+    rates.update_in_background(db)  # missing exchange rates, if the internet is reachable
+    shareprices.update_in_background(db)  # then the weekly prices of the share accounts
+    return srv
+
+
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
     db = os.environ.get("COMPTES_DB", DEFAULT_DB)
     if not os.path.exists(db):
         sys.exit(f"Database not found: {db}\nRun first: python -m comptes.import_xlsx <path to Comptes.xlsm>")
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    srv.db_path = db
-    with contextlib.closing(connect(db)) as con:
-        interest.recalc_outdated(con)  # yields not computed today: the account pages show them as stored
-    rates.update_in_background(db)  # missing exchange rates, if the internet is reachable
-    shareprices.update_in_background(db)  # then the weekly prices of the share accounts
+    srv = make_server(db, port)
     print(f"Comptes running on http://localhost:{port}  (Ctrl+C to stop)")
     try:
         srv.serve_forever()

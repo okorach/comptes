@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// The application is the Python server and the web pages of the repository, run in a WebView: they are copied here as they are.
+def pythonDir = layout.buildDirectory.dir("generated/python")
+def assetsDir = layout.buildDirectory.dir("generated/assets")
+def appVersion = (file("../../comptes/version.py").text =~ /VERSION\s*=\s*"([^"]+)"/)[0][1]
+
+android {
+    namespace 'org.okorach.comptes'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "org.okorach.comptes"
+        minSdk 24
+        targetSdk 34
+        versionCode System.getenv("GITHUB_RUN_NUMBER")?.toInteger() ?: 1
+        versionName appVersion
+        ndk { abiFilters "arm64-v8a", "x86_64" }
+        python { version "3.12" }
+    }
+
+    sourceSets {
+        main {
+            python.srcDir pythonDir
+            assets.srcDir assetsDir
+        }
+    }
+}
+
+tasks.register('copyPython', Copy) {
+    from("../../comptes") { include "*.py"; exclude "import_xlsx.py", "merge_accounts.py" }
+    into pythonDir.map { it.dir("comptes") }
+}
+tasks.register('copyStatic', Copy) {
+    from("../../static")
+    into assetsDir.map { it.dir("static") }
+}
+tasks.named('preBuild') { dependsOn 'copyPython', 'copyStatic' }
+// The tasks that read the copies run after them (preBuild makes sure they run)
+tasks.configureEach { task ->
+    if (task.name.contains('PythonSources') || task.name.contains('Assets')) {
+        if (!task.name.startsWith('copy')) {
+            task.mustRunAfter 'copyPython', 'copyStatic'
+        }
+    }
+}

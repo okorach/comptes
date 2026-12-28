@@ -26,6 +26,7 @@ const sym = c => ({EUR: '€', CHF: 'CHF', USD: '$', GBP: '£'}[c] || c);
 async function api(path, method, body){
   const r = await fetch('/api/' + path, {method: method ?? 'GET', headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
   const j = await r.json();
+  if (j?.error === 'db-missing') globalThis.Android?.databaseMissing();   // the Android app asks where the database is
   if (j?.error) throw new Error(j.error);
   return j;
 }

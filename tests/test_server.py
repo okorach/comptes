@@ -247,3 +247,41 @@ class ServerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AndroidModeTest(unittest.TestCase):
+    """The server of the Android app: a token for the client, and an error, not a new database, when the file is gone."""
+    def setUp(self):
+        self.con, self.path = make_db()
+        self.srv = server.make_server(self.path, 0, require_db=True, token="abc")
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor())
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.con.close()
+        if os.path.exists(self.path):
+            os.remove(self.path)
+
+    def get(self, path):
+        try:
+            with self.opener.open(self.base + path) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def test_token(self):
+        self.assertEqual(self.get("/api/meta")[0], 403)
+        self.assertEqual(self.get("/?t=wrong")[0], 403)
+        self.assertEqual(self.get("/?t=abc")[0], 200)
+        self.assertEqual(self.get("/api/meta")[0], 200)   # the cookie of the first page is enough
+
+    def test_missing_database(self):
+        self.get("/?t=abc")
+        self.con.close()
+        os.remove(self.path)
+        code, body = self.get("/api/meta")
+        self.assertEqual((code, json.loads(body)), (503, {"error": "db-missing"}))
+        self.assertFalse(os.path.exists(self.path))   # not created again

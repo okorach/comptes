@@ -13,6 +13,21 @@ python -m comptes.server                                                # then o
 
 The database is a single SQLite file (`comptes.db`, git-ignored). Back it up like any other file.
 
+## Android app (`android/`)
+
+The same application as an APK: the Python server runs inside the app (Chaquopy) and the pages are shown in a WebView, which adapts to the screen
+(phone or tablet). CI builds it (`.github/workflows/android.yml`): download `comptes.apk` from the artifacts of the run of the `Android` workflow,
+or from the release of a `v*` tag, and install it (allow installing from this source).
+
+- The database is a separate file (SQLite, like `comptes.db`), kept where you want in the storage of the device or on a SD card. The app asks once
+  for its location (or creates a new empty database) and remembers it. As soon as the file is not found (moved, deleted), it asks again.
+  The app needs the permission to access all the files, to read and write that file.
+- Only the app itself can reach its server (random port, on the loopback, with a token).
+- CSV exports are saved in the Downloads folder; the files to import are picked with the file picker of the device.
+- The APK is signed with a debug key, which differs from one CI build to the next: to install a new build, uninstall the previous one first
+  (the database, being outside of the app, is kept).
+- Local build (Android SDK, JDK 17 and Gradle 8.10): `cd android && gradle assembleDebug`.
+
 ## What it does
 
 | Workbook | App |
