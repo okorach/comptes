@@ -649,7 +649,7 @@ async function account(id, msg = '', focus = null){
   LAST_QTY = tr.find(t => t.qty != null)?.qty ?? '';   // the transactions are the latest first
   const currencies = [...new Set([a.currency, ...tr.map(t => t.currency), ...(m.currencies ?? [])].filter(Boolean))];
   const fields = modeFields(a, cur, LAST_QTY, currencies);
-  const autoText = isAutoEntry(a) ? ' placeholder="automatique" title="Vide : \u00ab Delta \u2026 \u00bb est écrit automatiquement ; la catégorie vide devient Epargne"' : '';
+  const autoText = isAutoEntry(a) ? ' placeholder="automatique" title="Vide : \u00ab Solde au \u2026 \u00bb (ou \u00ab Delta \u2026 \u00bb pour des titres) est écrit automatiquement ; la catégorie vide devient Epargne"' : '';
   const bankOptions = (info.import_formats ?? []).map(b => `<option ${b === bank ? 'selected' : ''}>${b}</option>`).join('');
   // the format of the file follows the bank of the account; the selector is only for a bank whose export we cannot read
   const formatSelect = info.import_format || !bankOptions ? '' : `<select id="imp_bank" title="Format du fichier">${bankOptions}</select>`;
@@ -683,7 +683,7 @@ async function account(id, msg = '', focus = null){
   $('#tx-' + focus)?.scrollIntoView?.({block: 'center'});
 }
 /* The life insurances (a balance) and the share accounts (a price): the category and the description of an entry are completed by the server */
-const isAutoEntry = a => (['Assurance Vie', 'PER', 'PEE'].includes(a.type) && a.mode === 'snapshot') || (a.type === 'Actions' && a.mode === 'shares');
+const isAutoEntry = a => (['Assurance Vie', 'PER', 'PEE', 'PEA'].includes(a.type) && a.mode === 'snapshot') || (a.type === 'Actions' && a.mode === 'shares');
 function resetForm(){
   EDIT = null; $('#form_title').textContent = 'Nouvelle écriture';
   ['f_amt', 'f_bal', 'f_px', 'f_desc', 'f_bud'].forEach(i => { if ($('#' + i)) $('#' + i).value = ''; });
