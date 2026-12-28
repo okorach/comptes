@@ -67,7 +67,7 @@ class WeeklyPricesTest(UsdDatabaseCase):
         self.assertEqual(self.update(today=dt.date(2026, 12, 19)), 1)   # Saturday
         self.assertEqual(self.entries()[-1], ("2026-12-19", 100, 44.0, 1, 4400))
         row = self.con.execute("SELECT description,subcategory FROM transactions WHERE date='2026-12-19'").fetchone()
-        self.assertEqual((row["subcategory"], row["description"][:11]), ("Epargne", "Delta 2026-"))
+        self.assertEqual((row["subcategory"], row["description"][:13]), ("Epargne", "100 shares @ "))
 
     def test_the_saturdays_missed_are_caught_up(self):
         self.update(today=dt.date(2026, 12, 20))

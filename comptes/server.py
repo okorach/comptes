@@ -275,6 +275,8 @@ def make_server(db, port=8000, require_db=False, token=None):
     srv.db_path, srv.require_db, srv.token = db, require_db, token
     with contextlib.closing(connect(db)) as con:
         interest.recalc_outdated(con)  # yields not computed today: the account pages show them as stored
+    with contextlib.closing(connect(db)) as con:
+        ops.rewrite_balance_descriptions(con)   # descriptions of the balances written the former way
     rates.update_in_background(db)  # missing exchange rates, if the internet is reachable
     shareprices.update_in_background(db)  # then the weekly prices of the share accounts
     return srv
