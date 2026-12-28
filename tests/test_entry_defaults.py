@@ -67,7 +67,7 @@ class EntryDefaultsTest(UsdDatabaseCase):
     def test_former_descriptions_of_the_balances_are_rewritten(self):
         add = lambda acc, date, desc: self.con.execute(
             "INSERT INTO transactions(account,date,description,amount_main) VALUES(?,?,?,0)", (acc, date, desc)).lastrowid
-        old = [add("AV", "2026-11-07", "Delta Solde 2026-10-30"), add("PEA1", "2026-11-07", "Delta 2026-10-30"),
+        old = [add("AV", "2026-11-07", "Delta Solde 2026-10-30"), add("PEA1", "2026-11-07", "\tDelta 2026-10-30 "),
                add("PER1", "2026-11-07", "Delta solde 2026-10-30"),
                add("HPE", "2026-11-07", "Delta 2026-10-30: 10 shares @ $1,50 / 1,25 (USD vers EUR)")]
         kept = [add("AV", "2026-11-08", "Versement"), add("AV", "2026-11-09", "Delta Solde 2026-10-30 (corrigé)"), add("HPE", "2026-11-07", "Delta 2026-10-30")]

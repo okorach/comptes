@@ -97,14 +97,15 @@ def rewrite_balance_descriptions(con: sqlite3.Connection) -> int:
     previous entry): they are now "Solde au <date of the entry>". Any other description (typed on purpose) is left alone. Returns the number
     of entries changed."""
     marks = ",".join("?" * len(BALANCE_TYPES))
+    digits = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+    text = "trim(description, ' '||char(9))"   # a space or a tab around the text does not matter
     n = con.execute(
         f"UPDATE transactions SET description='Solde au '||date WHERE account IN (SELECT id FROM accounts WHERE type IN ({marks})) "
-        "AND (description GLOB 'Delta [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' "
-        "OR description GLOB 'Delta [Ss]olde [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')", BALANCE_TYPES).rowcount
+        f"AND ({text} GLOB 'Delta {digits}' OR {text} GLOB 'Delta [Ss]olde {digits}')", BALANCE_TYPES).rowcount
     con.commit()
-    shares = con.execute(
-        "UPDATE transactions SET description=substr(description,19) WHERE account IN (SELECT id FROM accounts WHERE type='Actions' AND mode='shares') "
-        "AND description GLOB 'Delta [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]: *'").rowcount   # the prices: "Delta 2026-12-18: 10 shares @ ..."
+    shares = con.execute(   # the prices: "Delta 2026-12-18: 10 shares @ ..."
+        f"UPDATE transactions SET description=substr({text},19) WHERE account IN (SELECT id FROM accounts WHERE type='Actions' AND mode='shares') "
+        f"AND {text} GLOB 'Delta {digits}: *'").rowcount
     con.commit()
     return n + shares
 
