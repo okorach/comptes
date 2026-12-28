@@ -39,3 +39,11 @@ tasks.register('copyStatic', Copy) {
     into assetsDir.map { it.dir("static") }
 }
 tasks.named('preBuild') { dependsOn 'copyPython', 'copyStatic' }
+// The tasks that read the copies run after them (preBuild makes sure they run)
+tasks.configureEach { task ->
+    if (task.name.contains('PythonSources') || task.name.contains('Assets')) {
+        if (!task.name.startsWith('copy')) {
+            task.mustRunAfter 'copyPython', 'copyStatic'
+        }
+    }
+}
