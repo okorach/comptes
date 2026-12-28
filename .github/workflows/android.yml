@@ -1,0 +1,46 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths: ["android/**", "comptes/**", "static/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    name: Build the APK
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # to attach the APK to the release of a tag
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk comptes.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comptes-apk
+          path: comptes.apk
+
+      - name: Attach the APK to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" comptes.apk --generate-notes || gh release upload "$GITHUB_REF_NAME" comptes.apk --clobber
